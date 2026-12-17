@@ -1,0 +1,68 @@
+{
+  "provenance": ["C22", "D1", "P15"],
+  "notes": "Authored from the documented contract; UTC endpoints calculated independently of the engine.",
+  "operation": "generate",
+  "input": {
+    "schedule": {
+      "timeZone": "UTC",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2026-06-01",
+          "intervals": [
+            {
+              "start": "11:00",
+              "end": "13:00"
+            },
+            {
+              "start": "11:15",
+              "end": "13:00"
+            }
+          ]
+        }
+      ]
+    },
+    "bookingType": {
+      "durationMinutes": 45,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 62
+      },
+      "slotIntervalMinutes": 45
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2026-06-01T00:00:00.000Z",
+    "range": {
+      "from": "2026-06-01T00:00:00.000Z",
+      "to": "2026-06-02T00:00:00.000Z"
+    }
+  },
+  "expected": {
+    "slots": [
+      {
+        "startsAt": "2026-06-01T11:00:00.000Z",
+        "endsAt": "2026-06-01T11:45:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-06-01T11:15:00.000Z",
+        "endsAt": "2026-06-01T12:00:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-06-01T11:45:00.000Z",
+        "endsAt": "2026-06-01T12:30:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-06-01T12:00:00.000Z",
+        "endsAt": "2026-06-01T12:45:00.000Z",
+        "resourceIds": ["resource"]
+      }
+    ]
+  }
+}

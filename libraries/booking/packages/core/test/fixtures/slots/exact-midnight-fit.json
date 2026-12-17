@@ -1,0 +1,44 @@
+{
+  "provenance": ["C26", "C41", "D2"],
+  "notes": "Authored from the documented contract; UTC endpoints calculated independently of the engine.",
+  "operation": "generate",
+  "input": {
+    "schedule": {
+      "timeZone": "America/New_York",
+      "rules": [
+        {
+          "weekday": 1,
+          "start": "23:00",
+          "end": "24:00"
+        }
+      ],
+      "overrides": []
+    },
+    "bookingType": {
+      "durationMinutes": 60,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 62
+      }
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2026-06-01T00:00:00.000Z",
+    "range": {
+      "from": "2026-06-02T03:00:00.000Z",
+      "to": "2026-06-02T04:00:00.000Z"
+    }
+  },
+  "expected": {
+    "slots": [
+      {
+        "startsAt": "2026-06-02T03:00:00.000Z",
+        "endsAt": "2026-06-02T04:00:00.000Z",
+        "resourceIds": ["resource"]
+      }
+    ]
+  }
+}

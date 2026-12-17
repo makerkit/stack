@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#172a23" />
+    <title>Form studio · Fieldwork</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-page="author">
+    <div class="workspace">
+      <aside class="sidebar">
+        <a class="brand" href="/"
+          ><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span>Fieldwork<small>Supplier operations</small></span></a
+        >
+        <nav aria-label="Workspace" class="workspace-nav">
+          <a href="/"
+            ><span class="nav-icon" aria-hidden="true" data-icon="intake"></span>Registration</a
+          >
+          <a href="/author.html" aria-current="page"
+            ><span class="nav-icon" aria-hidden="true" data-icon="author"></span>Form studio</a
+          >
+          <a href="/review.html"
+            ><span class="nav-icon" aria-hidden="true" data-icon="review"></span>Review inbox</a
+          >
+        </nav>
+        <div class="workspace-name">
+          <span class="workspace-dot" aria-hidden="true"></span> Demo workspace
+        </div>
+      </aside>
+      <div class="workspace-main">
+        <div class="topbar">
+          <span>Supplier operations</span><span class="breadcrumb" aria-hidden="true">/</span
+          ><span>Form studio</span>
+        </div>
+        <main class="content">
+          <header class="page-heading heading-actions">
+            <div>
+              <h1>Form studio</h1>
+              <p>
+                Configure vendor registration and publish revisions. Saved drafts keep their
+                original version.
+              </p>
+            </div>
+            <a class="action-link" href="/">Open live form <span aria-hidden="true">↗</span></a>
+          </header>
+          <form id="editor" class="studio-grid" aria-label="Edit vendor registration">
+            <section class="card studio-outline" aria-labelledby="outline-heading">
+              <h2 id="outline-heading">Form outline</h2>
+              <label for="author-step">Step</label>
+              <select id="author-step"></select>
+              <ul id="author-fields" aria-label="Fields on this step"></ul>
+              <button id="undo-layout" class="secondary" type="button" disabled>Undo layout</button>
+              <button id="publish-layout" class="secondary" type="button" disabled>
+                Publish layout
+              </button>
+            </section>
+            <section class="card studio-settings" aria-labelledby="settings-heading">
+              <h2 id="settings-heading">Field settings</h2>
+              <label for="edit-field">Field to edit</label>
+              <select id="edit-field"></select>
+              <label for="field-label">Field label</label>
+              <input
+                id="field-label"
+                type="text"
+                required
+                maxlength="120"
+                placeholder="e.g. Supplier reference"
+              />
+              <fieldset id="field-visibility" hidden>
+                <legend>Visibility</legend>
+                <label for="show-when">Show when</label>
+                <select id="show-when"></select>
+                <div id="visibility-match" hidden>
+                  <label for="match-answer">Answer is</label>
+                  <select id="match-answer"></select>
+                </div>
+              </fieldset>
+              <label class="check"
+                ><input id="field-required" type="checkbox" /> Required when visible</label
+              >
+              <div class="actions">
+                <button id="publish" type="submit">Add field and publish</button>
+              </div>
+              <p id="editor-status" role="status"></p>
+            </section>
+          </form>
+          <section class="card studio-page" aria-labelledby="plain-preview-heading">
+            <h2 id="plain-preview-heading">Draft structure preview</h2>
+            <label for="plain-preview-location">Sample company location</label>
+            <select id="plain-preview-location">
+              <option value="domestic">United States</option>
+              <option value="international">Outside the United States</option>
+            </select>
+            <ul id="plain-preview-fields" aria-label="Visible draft fields"></ul>
+          </section>
+        </main>
+      </div>
+    </div>
+    <script type="module" src="/src/author.ts"></script>
+  </body>
+</html>

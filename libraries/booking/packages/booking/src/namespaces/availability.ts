@@ -1,0 +1,95 @@
+import type { ServiceContext } from "../internal/context.ts";
+import type { MetadataSchemas } from "../metadata.ts";
+import type {
+  BookingErrorCode,
+  InstantInput,
+  PlainDateString,
+  Slot,
+  TimeZone,
+} from "@makerkit/booking-core";
+import {
+  createAvailabilityList,
+  createRescheduleAvailabilityList,
+} from "../services/availability/list.ts";
+import { createAvailabilityCheck } from "../services/availability/check.ts";
+import type { OperationOptions } from "../options.ts";
+
+/** Half-open instant range `[from, to)`. */
+export interface InstantRangeInput {
+  from: InstantInput;
+  to: InstantInput;
+}
+
+/** Inclusive local date range in the specified IANA time zone. */
+export interface LocalDateRangeInput {
+  from: PlainDateString;
+  to: PlainDateString;
+  timeZone: TimeZone;
+}
+
+/** Availability query using exactly one instant range or local date range. */
+export type ListAvailabilityInput = {
+  bookingTypeId: string;
+  /** Asserts membership. Collective requires all resources. Round-robin restricts selection to this resource. */
+  resourceId?: string;
+  /** Seats required on each selected resource, 1 to 32,767. Defaults to one. */
+  seats?: number;
+  durationMinutes?: number;
+} & ({ range: InstantRangeInput; dates?: never } | { dates: LocalDateRangeInput; range?: never });
+
+/** Destination search scoped to the stored booking and exactly one range of starts. */
+export type ListRescheduleAvailabilityInput = {
+  bookingId: string;
+  /** Shows destinations on a different collective booking type for the same booking. */
+  destinationBookingTypeId?: string;
+} & ({ range: InstantRangeInput; dates?: never } | { dates: LocalDateRangeInput; range?: never });
+
+/** Availability check for a proposed booking start and optional duration. */
+export interface CheckAvailabilityInput {
+  bookingTypeId: string;
+  /** Asserts membership. Collective requires all resources. Round-robin restricts selection to this resource. */
+  resourceId?: string;
+  startsAt: InstantInput;
+  /** Seats required on each selected resource, 1 to 32,767. Defaults to one. */
+  seats?: number;
+  durationMinutes?: number;
+}
+
+/** Tenant-scoped availability operations. */
+export interface AvailabilityNamespace<in out Tx> {
+  /** Lists common slots for collective types and the union of eligible host slots for round-robin types.
+   * Resource IDs use UTF-8 byte order. Candidate attempts, schedule expansion and busy ranges each have a per-resource cap equal to the smaller
+   * of 100,000 and 200,000 divided by the resource count, rounded down.
+   * Enforces elapsed maxRangeDays (default 62), engine budgets and the configured duration.
+   * Throws `VALIDATION_FAILED`, `NOT_FOUND`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  list(input: ListAvailabilityInput, options?: OperationOptions<Tx>): Promise<{ slots: Slot[] }>;
+  /** Lists moves for a future confirmed booking using its booked duration and seats. Defaults to the original type and resources.
+   * Excludes its own occupancy and quota usage. Pass bookingVersion as expectedVersion to reschedule.
+   * Reads do not invoke mutation hooks. A subsequent write rechecks policy, version and availability.
+   * Throws `INVALID_TRANSITION`, `NOT_FOUND`, `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  listForReschedule(
+    input: ListRescheduleAvailabilityInput,
+    options?: OperationOptions<Tx>,
+  ): Promise<{ bookingVersion: number; slots: Slot[] }>;
+  /** Checks a start against the same rules and stored conflicts as listing, without reserving it.
+   * Expected unavailability returns its rejection code; acceptance returns a null reason.
+   * An explicit duration must match the configured duration.
+   * Malformed input/configuration and infrastructure failures throw, including
+   * `VALIDATION_FAILED`, `NOT_FOUND`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  check(
+    input: CheckAvailabilityInput,
+    options?: OperationOptions<Tx>,
+  ): Promise<{ available: boolean; reason: BookingErrorCode | null }>;
+}
+
+/** Creates tenant-scoped availability services. */
+export function createAvailabilityNamespace<Tx>(
+  context: ServiceContext<Tx, MetadataSchemas>,
+  tenantId: string,
+): AvailabilityNamespace<Tx> {
+  return {
+    list: createAvailabilityList(context, tenantId),
+    listForReschedule: createRescheduleAvailabilityList(context, tenantId),
+    check: createAvailabilityCheck(context, tenantId),
+  };
+}

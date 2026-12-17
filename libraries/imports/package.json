@@ -1,0 +1,34 @@
+{
+  "name": "@makerkit/imports-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "pnpm -w exec vp check libraries/imports",
+    "ready": "pnpm build:library && pnpm check && pnpm test:library && pnpm api-report --check && pnpm test:consumer",
+    "api-report": "vpx tools/api-report-cli.ts",
+    "test:consumer": "node tools/consumer-smoke.mjs",
+    "demo": "node --experimental-strip-types examples/run.ts",
+    "test:postgres": "node --experimental-strip-types --test examples/postgres.test.ts examples/upgrade.test.ts",
+    "build:library": "pnpm -w exec vp run --filter \"./libraries/imports/**\" build",
+    "test:library": "pnpm -w exec vp run --filter \"./libraries/imports/**\" test:unit"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
+    "@changesets/cli": "catalog:",
+    "@electric-sql/pglite": "catalog:",
+    "@makerkit/imports": "workspace:*",
+    "@makerkit/stack-kit": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "pg": "catalog:",
+    "postgres": "catalog:",
+    "publint": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  },
+  "packageManager": "pnpm@12.26.0"
+}

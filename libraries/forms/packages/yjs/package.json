@@ -1,0 +1,40 @@
+{
+  "name": "@makerkit/forms-yjs",
+  "version": "1.0.0",
+  "description": "Collaborative form authoring with Yjs documents",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/yjs#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/forms/packages/yjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@makerkit/forms-core": "workspace:^"
+  },
+  "devDependencies": {
+    "yjs": "catalog:"
+  },
+  "peerDependencies": {
+    "yjs": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

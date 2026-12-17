@@ -1,0 +1,84 @@
+{
+  "name": "@makerkit/stack-kit",
+  "version": "1.0.0",
+  "description": "Shared errors, IDs, retry policy, SQL executors and schema migrations for Makerkit Stack libraries",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/stack-kit#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/stack-kit"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./sql": {
+      "types": "./dist/sql.d.mts",
+      "default": "./dist/sql.mjs"
+    },
+    "./sql/pg": {
+      "types": "./dist/sql/pg.d.mts",
+      "default": "./dist/sql/pg.mjs"
+    },
+    "./sql/postgres-js": {
+      "types": "./dist/sql/postgres-js.d.mts",
+      "default": "./dist/sql/postgres-js.mjs"
+    },
+    "./sql/pglite": {
+      "types": "./dist/sql/pglite.d.mts",
+      "default": "./dist/sql/pglite.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.mts",
+      "default": "./dist/testing.mjs"
+    },
+    "./testing/clock": {
+      "types": "./dist/testing/clock.d.mts",
+      "default": "./dist/testing/clock.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run --project unit",
+    "test:postgres": "vp test run --project postgres",
+    "api-report": "node ../../tools/standalone-api-report.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "pg": "catalog:",
+    "postgres": "catalog:"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "pg": "catalog:",
+    "postgres": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    },
+    "postgres": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

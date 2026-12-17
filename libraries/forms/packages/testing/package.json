@@ -1,0 +1,48 @@
+{
+  "name": "@makerkit/forms-testing",
+  "version": "1.0.0",
+  "description": "In-process PostgreSQL (PGlite) Forms service for consumer unit tests",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/testing#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/forms/packages/testing"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run"
+  },
+  "dependencies": {
+    "@makerkit/stack-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@makerkit/forms": "workspace:^",
+    "@makerkit/forms-client": "workspace:^",
+    "@makerkit/forms-postgres": "workspace:^"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@makerkit/forms": "workspace:^",
+    "@makerkit/forms-postgres": "workspace:^"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

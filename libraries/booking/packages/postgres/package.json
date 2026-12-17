@@ -1,0 +1,64 @@
+{
+  "name": "@makerkit/booking-postgres",
+  "version": "1.0.0",
+  "description": "PostgreSQL adapter for @makerkit/booking",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/booking/packages/postgres#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/booking/packages/postgres"
+  },
+  "bin": {
+    "makerkit-booking": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.mts",
+      "default": "./dist/testing.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@makerkit/stack-kit": "workspace:*",
+    "kysely": "catalog:"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@makerkit/booking": "workspace:*",
+    "@makerkit/booking-testing": "workspace:*",
+    "@types/pg": "catalog:",
+    "pg": "catalog:",
+    "postgres": "catalog:",
+    "wrangler": "catalog:"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@makerkit/booking": "workspace:^",
+    "pg": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

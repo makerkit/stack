@@ -1,0 +1,72 @@
+{
+  "name": "@makerkit/files",
+  "version": "1.0.0",
+  "description": "Private resumable files for TypeScript",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/files/packages/files#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/files/packages/files"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./postgres": {
+      "types": "./dist/postgres.d.mts",
+      "default": "./dist/postgres.mjs"
+    },
+    "./r2": {
+      "types": "./dist/r2.d.mts",
+      "default": "./dist/r2.mjs"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.mts",
+      "default": "./dist/browser.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.mts",
+      "default": "./dist/testing.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run --project unit"
+  },
+  "dependencies": {
+    "@makerkit/stack-kit": "workspace:*",
+    "@noble/hashes": "catalog:",
+    "aws4fetch": "catalog:",
+    "fast-xml-parser": "catalog:"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "pg": "catalog:",
+    "postgres": "catalog:"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

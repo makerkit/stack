@@ -1,0 +1,51 @@
+{
+  "provenance": ["N3", "N4", "EC015"],
+  "input": {
+    "schedule": {
+      "timeZone": "Pacific/Apia",
+      "rules": [
+        {
+          "weekday": 5,
+          "start": "08:00",
+          "end": "17:00"
+        },
+        {
+          "weekday": 6,
+          "start": "08:00",
+          "end": "17:00"
+        }
+      ],
+      "overrides": [
+        {
+          "date": "2011-12-30",
+          "intervals": [
+            {
+              "start": "00:00",
+              "end": "24:00"
+            },
+            {
+              "start": "09:00",
+              "end": "10:00"
+            }
+          ]
+        },
+        {
+          "date": "2011-12-31",
+          "intervals": []
+        }
+      ]
+    },
+    "range": {
+      "from": "2011-12-29T10:00:00.000Z",
+      "to": "2011-12-31T10:00:00.000Z"
+    }
+  },
+  "expected": {
+    "intervals": [
+      {
+        "startsAt": "2011-12-30T19:00:00.000Z",
+        "endsAt": "2011-12-30T20:00:00.000Z"
+      }
+    ]
+  }
+}

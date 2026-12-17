@@ -1,0 +1,64 @@
+{
+  "provenance": ["N2", "P17", "P19"],
+  "notes": "Keep duplicate UTC slots, both repeated 01:00 occurrences and the entire cross-midnight slot under its start date.",
+  "operation": "group",
+  "input": {
+    "slots": [
+      {
+        "startsAt": "2026-11-01T06:00:00.000Z",
+        "endsAt": "2026-11-01T07:00:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-11-01T05:00:00.000Z",
+        "endsAt": "2026-11-01T06:00:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-11-01T03:30:00.000Z",
+        "endsAt": "2026-11-01T04:30:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-11-01T05:00:00.000Z",
+        "endsAt": "2026-11-01T06:00:00.000Z",
+        "resourceIds": ["resource"]
+      }
+    ],
+    "timeZone": "America/New_York"
+  },
+  "expected": {
+    "days": [
+      {
+        "date": "2026-10-31",
+        "slots": [
+          {
+            "startsAt": "2026-11-01T03:30:00.000Z",
+            "endsAt": "2026-11-01T04:30:00.000Z",
+            "resourceIds": ["resource"]
+          }
+        ]
+      },
+      {
+        "date": "2026-11-01",
+        "slots": [
+          {
+            "startsAt": "2026-11-01T05:00:00.000Z",
+            "endsAt": "2026-11-01T06:00:00.000Z",
+            "resourceIds": ["resource"]
+          },
+          {
+            "startsAt": "2026-11-01T05:00:00.000Z",
+            "endsAt": "2026-11-01T06:00:00.000Z",
+            "resourceIds": ["resource"]
+          },
+          {
+            "startsAt": "2026-11-01T06:00:00.000Z",
+            "endsAt": "2026-11-01T07:00:00.000Z",
+            "resourceIds": ["resource"]
+          }
+        ]
+      }
+    ]
+  }
+}

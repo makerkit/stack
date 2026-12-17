@@ -1,0 +1,327 @@
+import assert from "node:assert/strict";
+import { createForms, defineForm, FormsError } from "@makerkit/forms";
+import type { SubmitRequestFor } from "@makerkit/forms";
+import { createCollectorHandlers } from "@makerkit/forms/http";
+import { createFetchCollectorClient, createFormJourney, createFormSession, startFormAutosave } from "@makerkit/forms-client";
+import type { FormWriteReference } from "@makerkit/forms-client";
+import { createAuthoringDraft, createStudioScenarios, previewStudioDefinition } from "@makerkit/forms-client/authoring";
+import { compileFormText, evaluateProgress } from "@makerkit/forms-core";
+import { drizzleFormsStore } from "@makerkit/forms-drizzle";
+import { formsMigrations, PostgresStorageError, postgresFormsStore } from "@makerkit/forms-postgres";
+import { createTestForms } from "@makerkit/forms-testing";
+import { migrate } from "@makerkit/stack-kit/sql";
+import type { SqlExecutor } from "@makerkit/stack-kit/sql";
+import { fromPg } from "@makerkit/stack-kit/sql/pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+
+const connectionString = process.env.STACK_TEST_DATABASE_URL;
+if (!connectionString) throw new Error("Set STACK_TEST_DATABASE_URL to a disposable PostgreSQL database.");
+
+const pool = new Pool({ connectionString });
+// A schema of its own, so the run neither depends on nor disturbs another install.
+const schema = `forms_consumer_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+const tenantId = crypto.randomUUID();
+const receiptSecret = "consumer-only-receipt-secret-32-bytes";
+const definition = defineForm({
+  formatVersion: 2,
+  context: [{ id: "needsReview", type: "boolean", label: "Needs review", required: true }],
+  steps: [
+    {
+      id: "contact",
+      checkpoint: true,
+      fields: [
+        { id: "email", type: "email", label: "Email", required: true },
+        {
+          id: "complianceNote",
+          type: "text",
+          label: "Compliance note",
+          visibleWhen: { source: "context", field: "needsReview", equals: true },
+        },
+      ],
+    },
+  ],
+});
+let installed = false;
+try {
+  await migrate({ executor: fromPg(pool), migrations: formsMigrations("uuid"), schema });
+  installed = true;
+
+  const store = drizzleFormsStore(drizzle(pool), { tenantIdType: "uuid", schema });
+  await store.checkSchema();
+  const service = createForms({ store, receiptSecret });
+  const forms = service.forTenant(tenantId);
+  const form = await forms.createForm({ key: "contact", definition });
+  const published = await forms.publish({ form });
+
+  const authoring = createAuthoringDraft({ definition, editable: form, published: published.ref });
+  const scenarios = createStudioScenarios({
+    definition,
+    createAnswers: () => ({ email: "author-sample@example.com" }),
+    createContext: () => ({ needsReview: true }),
+  });
+  assert.equal(authoring.apply([{
+    type: "field.rename",
+    target: { stepId: "contact", fieldId: "email" },
+    id: "workEmail",
+  }], authoring.getSnapshot().workingVersion).kind, "applied");
+  const working = authoring.getSnapshot();
+  scenarios.updateDefinition(working.definition, working.identityChanges);
+  const fixture = scenarios.getSnapshot().scenarios[0];
+  assert.ok(fixture);
+  assert.equal(fixture.answers.workEmail, "author-sample@example.com");
+  const authorPreview = previewStudioDefinition(working.definition, fixture);
+  assert.ok(authorPreview.ok);
+  assert.equal(authorPreview.value.progress.complete, true);
+
+  const collector = forms.forCollector("respondent");
+  const start = {
+    form: published.ref,
+    intent: "save",
+    checkpointStepId: "contact",
+    answers: { email: "sam@example.com" },
+    idempotencyKey: "start",
+  } satisfies SubmitRequestFor<typeof definition>;
+  const context = { needsReview: true };
+  assert.equal(evaluateProgress(definition, start.answers, undefined, { context }).complete, true);
+
+  const autosaveCollector = forms.forCollector("autosave-respondent");
+  const autosaveSession = createFormSession({
+    initial: { form: published.ref },
+    transport: {
+      async submit(command) {
+        return { kind: "committed", receipt: await autosaveCollector.submit(command, { context }) };
+      },
+    },
+  });
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      autosave.stop();
+      reject(new Error("Timed out waiting for the packed client to autosave."));
+    }, 5_000);
+    const autosave = startFormAutosave(autosaveSession, {
+      delayMs: 10,
+      onResult(result) {
+        clearTimeout(timeout);
+        autosave.stop();
+        if (result.kind === "committed") resolve();
+        else reject(new Error(`Unexpected autosave result: ${result.kind}`));
+      },
+    });
+    autosaveSession.setAnswer("email", "autosave@example.com");
+  });
+  const autosaved = autosaveSession.getSnapshot().submission;
+  assert.ok(autosaved);
+  const autosavedView = await autosaveCollector.getSubmissionView(autosaved.id);
+  assert.deepEqual(autosavedView?.submission.answers, { email: "autosave@example.com" });
+
+  let dropCheckpointResponse = true;
+  const intake = createFormSession({
+    initial: { form: published.ref, answers: start.answers },
+    requestId: () => start.idempotencyKey,
+    transport: {
+      async submit(command) {
+        const receipt = await collector.submit(command, { context });
+        if (dropCheckpointResponse) {
+          dropCheckpointResponse = false;
+          throw new Error("Simulate a lost checkpoint response after commit.");
+        }
+        return { kind: "committed", receipt };
+      },
+    },
+  });
+  assert.deepEqual(await intake.captureCheckpoint(start.checkpointStepId), { kind: "uncertain" });
+  const recoveredCheckpoint = await intake.retry();
+  assert.equal(recoveredCheckpoint.kind, "committed");
+  const draft = recoveredCheckpoint.receipt;
+  assert.equal(draft.replayed, true);
+  assert.equal(draft.checkpointStepId, "contact");
+  const view = await collector.getSubmissionView(draft.submission.id);
+  assert.deepEqual(view?.submission.ref, draft.submission);
+  assert.deepEqual(view?.progress.submission, draft.submission);
+
+  assert.ok(view);
+  let dropResponse = true;
+  let commands = 0;
+  const storage = new Map<string, string>();
+  const session = createFormSession({
+    initial: { submission: view.submission },
+    requestId: () => `finalize-${++commands}`,
+    persistWriteReference(reference) {
+      storage.set("active-write", JSON.stringify(reference));
+    },
+    transport: {
+      async preview(command) {
+        return { kind: "ready", progress: await collector.previewProgress(command) };
+      },
+      async submit(command) {
+        try {
+          const receipt = await collector.submit(command);
+          if (dropResponse) {
+            dropResponse = false;
+            throw new Error("Simulate a lost response after commit.");
+          }
+          return { kind: "committed", receipt };
+        } catch (error) {
+          if (error instanceof FormsError) {
+            return { kind: "rejected", problem: { code: error.code, issues: error.issues } };
+          }
+          throw error;
+        }
+      },
+    },
+  });
+  session.setAnswer("email", "updated@example.com");
+  const previewed = await session.preview();
+  assert.equal(previewed.kind, "ready");
+  assert.deepEqual(previewed.progress.steps[0]?.fieldIds, ["email", "complianceNote"]);
+  assert.deepEqual((await collector.getSubmission(draft.submission.id))?.answers, start.answers);
+  await collector.submit({
+    submission: draft.submission,
+    intent: "save",
+    changes: { set: { complianceNote: "Added by another tab" } },
+    idempotencyKey: "other-tab",
+  });
+  const stale = await session.finalize();
+  assert.equal(stale.kind, "rejected");
+  assert.equal(stale.problem.code, "STALE_REVISION");
+  const current = await collector.getSubmissionView(draft.submission.id);
+  assert.ok(current);
+  assert.deepEqual(session.rebase(current.submission), { kind: "rebased" });
+  assert.deepEqual(await session.finalize(), { kind: "uncertain" });
+
+  const stored = storage.get("active-write");
+  assert.ok(stored);
+  const reference = JSON.parse(stored) as FormWriteReference;
+  assert.deepEqual(reference, { form: published.ref, intent: "finalize", idempotencyKey: "finalize-2" });
+  const fromReload = await collector.getSubmissionReceipt(reference);
+  assert.ok(fromReload);
+  assert.equal(fromReload.status, "finalized");
+  assert.equal(fromReload.replayed, true);
+
+  const recovered = await session.retry();
+  assert.equal(recovered.kind, "committed");
+  assert.equal(recovered.receipt.replayed, true);
+  assert.equal(session.getSnapshot().status, "finalized");
+  const submitted = recovered.receipt;
+  assert.deepEqual(fromReload, submitted);
+  const pgStore = postgresFormsStore(fromPg(pool), { tenantIdType: "uuid", schema });
+  await pgStore.checkSchema();
+  const reader = createForms<SqlExecutor>({ store: pgStore, receiptSecret }).forTenant(tenantId);
+  assert.deepEqual((await reader.getSubmissionForReview(submitted.submission.id))?.answers, { email: "updated@example.com", complianceNote: "Added by another tab" });
+  assert.equal((await reader.getSubmissionFunnelForReview({ form: published.ref }))?.finalized, 1);
+
+  const partialCollector = forms.forCollector("partial-draft");
+  const partial = createFormSession({
+    initial: { form: published.ref },
+    publication: { ref: published.ref, definition },
+    draftMode: "partial",
+    transport: {
+      async submit(command) {
+        const receipt = await partialCollector.submit(command, command.form ? { context } : undefined);
+        return { kind: "committed", receipt };
+      },
+    },
+  });
+  partial.setEditingValue(["email"], "alex@");
+  partial.setAnswer("complianceNote", "pending");
+  assert.equal((await partial.save()).kind, "committed");
+  const partialDraft = partial.getSnapshot().submission;
+  assert.ok(partialDraft);
+  assert.deepEqual((await partialCollector.getSubmission(partialDraft.id))?.answers, { complianceNote: "pending" });
+  assert.equal((await partial.finalize()).kind, "blocked");
+  partial.setAnswer("email", "alex@example.test");
+  assert.equal((await partial.finalize()).kind, "committed");
+  assert.deepEqual((await partialCollector.getSubmission(partialDraft.id))?.answers, {
+    complianceNote: "pending", email: "alex@example.test",
+  });
+  assert.equal((await reader.getSubmissionFunnelForReview({ form: published.ref }))?.finalized, 2);
+
+  // Simulate a reload after losing a save before delivery. Use the shipped HTTP
+  // protocol for receipt lookup, explicit replay, signed finalization and history.
+  const handlers = createCollectorHandlers({
+    forms: service,
+    resolveContext: () => ({ tenantId, collectorId: "offline", start: { context } }),
+  });
+  let dropped = false;
+  const client = createFetchCollectorClient({
+    url: operation => "https://collector.test/" + operation,
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      const operation = new URL(request.url).pathname.slice(1) as keyof typeof handlers;
+      if (!dropped && operation === "submit") {
+        dropped = true;
+        throw new Error("Offline");
+      }
+      return handlers[operation](request);
+    },
+  });
+  const publication = await client.publication(published.ref);
+  assert.equal(publication.kind, "ok");
+  assert.ok(publication.value);
+  const journal = new Map<string, string>();
+  const resume = () => createFormSession({
+    initial: { form: published.ref },
+    publication: publication.value!,
+    transport: client,
+    draftMode: "partial",
+    recovery: {
+      key: "scoped-attempt",
+      retainSave: true,
+      ttlMs: 60_000,
+      storage: {
+        getItem: key => journal.get(key) ?? null,
+        setItem(key, value) { journal.set(key, value); },
+        removeItem(key) { journal.delete(key); },
+      },
+      onError() { assert.fail("Failed to store local edits"); },
+    },
+  });
+  const interrupted = resume();
+  interrupted.setAnswer("email", "recovered@example.test");
+  assert.equal((await interrupted.save()).kind, "uncertain");
+  const reloaded = resume();
+  const state = reloaded.restoreDraftEdits();
+  assert.equal(state.kind, "uncertain");
+  assert.deepEqual(await client.receipt(state.reference), { kind: "ok", value: null });
+  const replay = await reloaded.retryRecoveredSave(state.reference);
+  assert.equal(replay.kind, "committed");
+  const submission = replay.receipt.submission;
+  const journey = createFormJourney({ session: reloaded, publication: publication.value });
+  assert.equal((await journey.refresh()).kind, "ready");
+  assert.equal(journey.current()?.id, "email");
+  assert.equal((await journey.next()).kind, "ready");
+  assert.equal(journey.current()?.id, "complianceNote");
+  const text = compileFormText(publication.value.definition, "{{email}}");
+  assert.ok(text.ok);
+  assert.equal(journey.recall(text.value), "recovered@example.test");
+  assert.equal((await journey.next()).kind, "end");
+  const confirmation = await client.previewFinalization({ submission });
+  assert.equal(confirmation.kind, "ok");
+  assert.deepEqual(confirmation.value.answers, { email: "recovered@example.test" });
+  assert.equal((await reloaded.finalize({ expectedPreviewToken: confirmation.value.token })).kind, "committed");
+  const history = await client.history({ formId: published.ref.id });
+  assert.equal(history.kind, "ok");
+  assert.deepEqual(history.value.items.map(item => item.status), ["finalized"]);
+  assert.equal(journal.size, 0);
+
+  // The testing package shares the consumer's copy of its Forms peers, so instanceof holds.
+  const testForms = await createTestForms({ receiptSecret });
+  try {
+    const testTenant = testForms.forms.forTenant("org_1");
+    const testForm = await testTenant.createForm({ key: "contact", definition });
+    await testTenant.publish({ form: testForm });
+    await assert.rejects(testTenant.createForm({ key: "contact", definition }), (error) => error instanceof FormsError && error.code === "FORM_KEY_TAKEN");
+    await testForms.executor.query("ALTER TABLE forms.form ADD CONSTRAINT refuse_all CHECK (false) NOT VALID", []);
+    await assert.rejects(testTenant.createForm({ key: "other", definition }), (error) => error instanceof PostgresStorageError);
+  } finally {
+    await testForms.close();
+  }
+  console.log("Packed Forms consumer passed with conversational navigation, recall, HTTP save recovery, signed finalization, client autosave, previews, rebase, reload recovery, and retries, Drizzle writes, node-postgres reads, and createTestForms on PGlite.");
+} finally {
+  try {
+    if (installed) await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+  } finally {
+    await pool.end();
+  }
+}

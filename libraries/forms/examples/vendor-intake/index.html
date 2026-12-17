@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#172a23" />
+    <title>Registration · Fieldwork</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-page="intake">
+    <div class="workspace">
+      <aside class="sidebar">
+        <a class="brand" href="/"
+          ><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span>Fieldwork<small>Supplier operations</small></span></a
+        >
+        <nav aria-label="Workspace" class="workspace-nav">
+          <a href="/" aria-current="page"
+            ><span class="nav-icon" aria-hidden="true" data-icon="intake"></span>Registration</a
+          >
+          <a href="/studio.html"
+            ><span class="nav-icon" aria-hidden="true" data-icon="author"></span>Form studio</a
+          >
+          <a href="/review.html"
+            ><span class="nav-icon" aria-hidden="true" data-icon="review"></span>Review inbox</a
+          >
+        </nav>
+        <div class="workspace-name">
+          <span class="workspace-dot" aria-hidden="true"></span> Demo workspace
+        </div>
+      </aside>
+      <div class="workspace-main">
+        <div class="topbar">
+          <span>Supplier operations</span><span class="breadcrumb" aria-hidden="true">/</span
+          ><span>Registration</span>
+        </div>
+        <main class="content">
+          <header class="page-heading">
+            <h1>Vendor registration</h1>
+            <p>
+              Register your business and share the details our procurement team needs to review your
+              application.
+            </p>
+          </header>
+          <div class="intake-grid">
+            <div class="card form-card">
+              <form id="intake" novalidate aria-label="Vendor registration"></form>
+              <p id="status" role="status"></p>
+              <button type="button" id="retry" hidden>Retry last request</button>
+              <button type="button" id="reconcile" hidden>Review latest draft</button>
+            </div>
+            <aside class="intake-rail">
+              <section class="card binding-switch" aria-label="Form binding">
+                <h2 id="current-binding"></h2>
+                <a id="switch-binding"></a>
+              </section>
+              <section class="card progress-card" aria-labelledby="progress-title">
+                <h2 id="progress-title">Your application</h2>
+                <nav aria-label="Registration steps"><ol id="steps"></ol></nav>
+              </section>
+              <section class="rail-note" aria-labelledby="prepare-title">
+                <h2 id="prepare-title">What to have ready</h2>
+                <ul>
+                  <li>Your registered business name</li>
+                  <li>A work email for at least one contact</li>
+                  <li>Your registration number if you’re based outside the United States</li>
+                </ul>
+              </section>
+            </aside>
+          </div>
+        </main>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

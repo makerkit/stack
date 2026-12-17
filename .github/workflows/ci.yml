@@ -1,0 +1,230 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run -r build
+      - run: vp check
+      - run: node tools/package-policy.mjs
+      - run: node tools/ci-coverage.mjs
+      - run: node tools/conventions.mjs
+      - run: node tools/check-readme-snippets.mjs
+      # The files are listed in the script: a glob that matched nothing would pass.
+      - run: vp run test:tools
+      - run: vp run check-deps
+      # Packs every published package and runs publint and attw on the tarballs.
+      - run: node tools/check-pack.mjs
+
+  unit:
+    name: Unit (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run -r build
+      - run: vp run -r test:unit
+      - run: vp run --filter @makerkit/booking-core test:tz
+
+  integration:
+    name: Integration (postgres ${{ matrix.pg }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [14, 16, 18]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: booking
+          POSTGRES_PASSWORD: booking
+          POSTGRES_DB: booking
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U booking -d booking"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      STACK_TEST_DATABASE_URL: postgres://booking:booking@localhost:5432/booking
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run -r build
+      - run: vp run --filter "@makerkit/booking-*" --fail-if-no-match test:integration
+      - run: vp test run --config test/fixtures/drizzle-kit/vite.config.ts
+        working-directory: libraries/booking/packages/drizzle
+
+  workers:
+    name: Workers smoke (postgres 18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: booking
+          POSTGRES_PASSWORD: booking
+          POSTGRES_DB: booking
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U booking -d booking"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      STACK_TEST_DATABASE_URL: postgres://booking:booking@localhost:5432/booking
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run -r build
+      - run: vp run --filter @makerkit/booking-postgres test:workers
+      - run: vp run --filter @makerkit/booking-drizzle test:workers
+
+  build:
+    name: Build and API report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: stack
+          POSTGRES_PASSWORD: stack
+          POSTGRES_DB: stack
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stack -d stack"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run -r build
+        env:
+          CI: "true"
+      - run: pnpm api-report --check
+      - run: pnpm test:consumer
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter makerkit-files run test:lifecycle
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter makerkit-bulk-operations run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+          BULK_PROOF_ROWS: 1500
+      - run: pnpm --filter @makerkit/entitlements run test:consumer
+      - run: pnpm --filter @makerkit/entitlements run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/integrations run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/notifications run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/usage-metering run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/data-exports run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/approvals run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/conversations run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/shared-inbox run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/stack-kit run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/limits-workspace run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+
+  changeset:
+    name: Changeset
+    if: github.event_name == 'pull_request' && vars.STACK_CHANGESETS_REQUIRED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run --no-cache check-changeset --base "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}

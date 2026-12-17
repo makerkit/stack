@@ -1,0 +1,39 @@
+{
+  "name": "@makerkit/forms-client",
+  "version": "1.0.0",
+  "description": "Headless browser sessions for Makerkit Forms",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/client#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/forms/packages/client"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./authoring": {
+      "types": "./dist/authoring.d.mts",
+      "default": "./dist/authoring.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@makerkit/forms": "workspace:^",
+    "@makerkit/forms-core": "workspace:^"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

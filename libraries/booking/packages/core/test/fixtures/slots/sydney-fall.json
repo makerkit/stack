@@ -1,0 +1,63 @@
+{
+  "provenance": ["N2", "P19"],
+  "notes": "Authored from the documented contract; UTC endpoints calculated independently of the engine.",
+  "operation": "generate",
+  "input": {
+    "schedule": {
+      "timeZone": "Australia/Sydney",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2026-04-05",
+          "intervals": [
+            {
+              "start": "01:00",
+              "end": "04:00"
+            }
+          ]
+        }
+      ]
+    },
+    "bookingType": {
+      "durationMinutes": 60,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 62
+      }
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2026-04-03T14:00:00.000Z",
+    "range": {
+      "from": "2026-04-03T14:00:00.000Z",
+      "to": "2026-04-04T18:00:00.000Z"
+    }
+  },
+  "expected": {
+    "slots": [
+      {
+        "startsAt": "2026-04-04T14:00:00.000Z",
+        "endsAt": "2026-04-04T15:00:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-04-04T15:00:00.000Z",
+        "endsAt": "2026-04-04T16:00:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-04-04T16:00:00.000Z",
+        "endsAt": "2026-04-04T17:00:00.000Z",
+        "resourceIds": ["resource"]
+      },
+      {
+        "startsAt": "2026-04-04T17:00:00.000Z",
+        "endsAt": "2026-04-04T18:00:00.000Z",
+        "resourceIds": ["resource"]
+      }
+    ]
+  }
+}

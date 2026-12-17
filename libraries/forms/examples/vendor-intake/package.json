@@ -1,0 +1,31 @@
+{
+  "name": "@makerkit/forms-example-vendor-intake",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --host 127.0.0.1",
+    "dev:funding": "vp dev --config funding/vite.config.mjs",
+    "test:browser": "playwright test",
+    "test:browser:rerun": "node test/rerun-global-setup.ts"
+  },
+  "dependencies": {
+    "@makerkit/forms": "workspace:^",
+    "@makerkit/forms-client": "workspace:^",
+    "@makerkit/forms-drizzle": "workspace:^",
+    "@makerkit/forms-postgres": "workspace:^",
+    "@makerkit/stack-kit": "workspace:*",
+    "@tanstack/react-form": "catalog:",
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-hook-form": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/pg": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

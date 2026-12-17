@@ -1,0 +1,48 @@
+{
+  "provenance": ["N3", "P19"],
+  "notes": "Authored from the documented contract; UTC endpoints calculated independently of the engine.",
+  "operation": "generate",
+  "input": {
+    "schedule": {
+      "timeZone": "Pacific/Apia",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2011-12-30",
+          "intervals": [
+            {
+              "start": "09:00",
+              "end": "10:00"
+            }
+          ]
+        }
+      ]
+    },
+    "bookingType": {
+      "durationMinutes": 60,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 62
+      }
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2011-12-29T19:00:00.000Z",
+    "range": {
+      "from": "2011-12-29T19:00:00.000Z",
+      "to": "2011-12-30T20:00:00.000Z"
+    }
+  },
+  "expected": {
+    "slots": [
+      {
+        "startsAt": "2011-12-30T19:00:00.000Z",
+        "endsAt": "2011-12-30T20:00:00.000Z",
+        "resourceIds": ["resource"]
+      }
+    ]
+  }
+}

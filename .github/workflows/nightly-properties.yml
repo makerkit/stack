@@ -1,0 +1,38 @@
+name: Nightly properties
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-properties
+  cancel-in-progress: false
+
+jobs:
+  properties:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run -r build
+      - run: vp run --no-cache --filter @makerkit/booking-core test:unit
+        env:
+          FC_NUM_RUNS: "20000"
+      - run: vp run --no-cache --filter @makerkit/booking-core test:tz
+        env:
+          FC_NUM_RUNS: "20000"
+      - run: vp run --no-cache --filter @makerkit/booking test:unit
+        env:
+          FC_NUM_RUNS: "20000"

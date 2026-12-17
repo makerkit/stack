@@ -1,0 +1,77 @@
+{
+  "provenance": ["C10", "D2"],
+  "input": {
+    "schedule": {
+      "timeZone": "Europe/London",
+      "rules": [
+        {
+          "weekday": 1,
+          "start": "23:00",
+          "end": "24:00"
+        },
+        {
+          "weekday": 2,
+          "start": "23:00",
+          "end": "24:00"
+        },
+        {
+          "weekday": 3,
+          "start": "23:00",
+          "end": "24:00"
+        },
+        {
+          "weekday": 4,
+          "start": "23:00",
+          "end": "24:00"
+        },
+        {
+          "weekday": 5,
+          "start": "23:00",
+          "end": "24:00"
+        },
+        {
+          "weekday": 2,
+          "start": "00:00",
+          "end": "00:30"
+        },
+        {
+          "weekday": 3,
+          "start": "00:00",
+          "end": "00:30"
+        },
+        {
+          "weekday": 4,
+          "start": "00:00",
+          "end": "00:30"
+        },
+        {
+          "weekday": 5,
+          "start": "00:00",
+          "end": "00:30"
+        },
+        {
+          "weekday": 6,
+          "start": "00:00",
+          "end": "00:30"
+        }
+      ],
+      "overrides": []
+    },
+    "range": {
+      "from": "2023-06-12T12:00:00.000Z",
+      "to": "2023-06-14T12:00:00.000Z"
+    }
+  },
+  "expected": {
+    "intervals": [
+      {
+        "startsAt": "2023-06-12T22:00:00.000Z",
+        "endsAt": "2023-06-12T23:30:00.000Z"
+      },
+      {
+        "startsAt": "2023-06-13T22:00:00.000Z",
+        "endsAt": "2023-06-13T23:30:00.000Z"
+      }
+    ]
+  }
+}

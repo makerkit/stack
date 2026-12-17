@@ -1,0 +1,35 @@
+{
+  "name": "@makerkit/forms-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ready": "pnpm build:library && pnpm check && pnpm check-deps && pnpm test:library && pnpm api-report --check",
+    "test:consumer": "pnpm build:library && node tools/consumer-smoke/run.mjs",
+    "check-deps": "vpx tools/check-deps/src/cli.ts",
+    "api-report": "vpx tools/api-report/src/cli.ts",
+    "check-changeset": "pnpm -w exec vpx libraries/forms/tools/check-changeset/src/cli.ts",
+    "check": "pnpm -w exec vp check libraries/forms",
+    "build:library": "pnpm -w exec vp run --filter \"./libraries/forms/**\" build",
+    "test:library": "pnpm -w exec vp run --filter \"./libraries/forms/**\" test:unit"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
+    "@changesets/cli": "catalog:",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "publint": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

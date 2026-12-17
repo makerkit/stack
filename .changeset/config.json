@@ -1,0 +1,41 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.1.1/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [
+    [
+      "@makerkit/approvals",
+      "@makerkit/booking",
+      "@makerkit/booking-core",
+      "@makerkit/booking-drizzle",
+      "@makerkit/booking-postgres",
+      "@makerkit/booking-testing",
+      "@makerkit/booking-webhooks",
+      "@makerkit/bulk-operations",
+      "@makerkit/conversations",
+      "@makerkit/data-exports",
+      "@makerkit/entitlements",
+      "@makerkit/files",
+      "@makerkit/forms",
+      "@makerkit/forms-client",
+      "@makerkit/forms-core",
+      "@makerkit/forms-drizzle",
+      "@makerkit/forms-postgres",
+      "@makerkit/forms-testing",
+      "@makerkit/forms-yjs",
+      "@makerkit/forms-yjs-cloudflare",
+      "@makerkit/imports",
+      "@makerkit/integrations",
+      "@makerkit/limits",
+      "@makerkit/notifications",
+      "@makerkit/shared-inbox",
+      "@makerkit/stack-kit",
+      "@makerkit/usage-metering"
+    ]
+  ],
+  "linked": [],
+  "access": "public",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": []
+}

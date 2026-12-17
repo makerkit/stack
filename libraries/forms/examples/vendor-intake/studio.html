@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#172a23" />
+    <title>Form studio · Fieldwork</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-page="author">
+    <div class="workspace">
+      <aside class="sidebar">
+        <a class="brand" href="/"
+          ><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span>Fieldwork<small>Supplier operations</small></span></a
+        >
+        <nav aria-label="Workspace" class="workspace-nav">
+          <a href="/"
+            ><span class="nav-icon" aria-hidden="true" data-icon="intake"></span>Registration</a
+          >
+          <a href="/studio.html" aria-current="page"
+            ><span class="nav-icon" aria-hidden="true" data-icon="author"></span>Form studio</a
+          >
+          <a href="/review.html"
+            ><span class="nav-icon" aria-hidden="true" data-icon="review"></span>Review inbox</a
+          >
+        </nav>
+        <div class="workspace-name">
+          <span class="workspace-dot" aria-hidden="true"></span> Demo workspace
+        </div>
+      </aside>
+      <div class="workspace-main">
+        <div class="topbar">
+          <span>Supplier operations</span><span class="breadcrumb" aria-hidden="true">/</span
+          ><span>Form studio</span>
+        </div>
+        <main class="content studio-content" id="studio-root"></main>
+      </div>
+    </div>
+    <script type="module" src="/src/studio.tsx"></script>
+  </body>
+</html>

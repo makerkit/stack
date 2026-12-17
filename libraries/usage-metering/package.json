@@ -1,0 +1,64 @@
+{
+  "name": "@makerkit/usage-metering",
+  "version": "1.0.0",
+  "description": "Idempotent event ledger and exact usage totals",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/usage-metering#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/usage-metering"
+  },
+  "files": [
+    "dist",
+    "examples",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./postgres": {
+      "types": "./dist/postgres.d.mts",
+      "default": "./dist/postgres.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.mts",
+      "default": "./dist/testing.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run --project unit",
+    "test:postgres": "vp test run --project postgres",
+    "api-report": "node ../../tools/standalone-api-report.mjs"
+  },
+  "dependencies": {
+    "@makerkit/stack-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@makerkit/limits": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "pg": "catalog:"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

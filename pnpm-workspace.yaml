@@ -1,0 +1,77 @@
+packages:
+  - libraries/booking/packages/*
+  - libraries/booking/tools/*
+  - libraries/booking/examples/*
+  - libraries/forms
+  - libraries/forms/packages/*
+  - libraries/forms/tools/*
+  - libraries/forms/examples/*
+  - libraries/files
+  - libraries/files/packages/*
+  - libraries/imports
+  - libraries/imports/packages/*
+  - libraries/bulk-operations
+  - libraries/bulk-operations/packages/*
+  - libraries/limits
+  - libraries/notifications
+  - libraries/entitlements
+  - libraries/integrations
+  - libraries/usage-metering
+  - libraries/approvals
+  - libraries/conversations
+  - libraries/data-exports
+  - libraries/shared-inbox
+  - libraries/stack-kit
+  - libraries/limits/packages/*
+catalogMode: prefer
+# Install only package versions published at least three days ago.
+minimumReleaseAge: 4320
+catalog:
+  "@arethetypeswrong/cli": ^0.18.6
+  "@arethetypeswrong/core": ^0.18.5
+  "@babel/parser": ^8.1.7
+  "@changesets/cli": ^3.2.0
+  "@cloudflare/workers-types": 5.20261203.1
+  "@electric-sql/pglite": ^0.6.3
+  "@noble/hashes": ^2.4.0
+  "@playwright/test": 1.66.0
+  "@standard-schema/spec": ^1.1.0
+  "@tanstack/react-form": 1.33.6
+  "@types/node": ^26.6.12
+  "@types/pg": ^8.23.1
+  "@types/react": 19.3.3
+  "@types/react-dom": 19.3.0
+  "@vitest/coverage-v8": 5.1.2
+  aws4fetch: ^1.0.20
+  drizzle-kit: ^0.31.11
+  drizzle-orm: ^0.45.4
+  esbuild: 0.28.2
+  fast-check: ^4.11.0
+  fast-xml-parser: ^5.12.1
+  kysely: ^0.29.9
+  miniflare: 5.20261208.1
+  pg: ^8.23.1
+  postgres: ^4.3.0
+  publint: ^0.3.25
+  react: 19.3.1
+  react-dom: 19.3.1
+  react-hook-form: 7.93.0
+  standardwebhooks: ^1.4.2
+  temporal-polyfill: ^1.0.9
+  typescript: ^7.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@1.6.0
+  vite-plus: 1.10.0
+  wrangler: ^4.173.1
+  yaml: ^2.9.1
+  yjs: ^13.6.33
+overrides:
+  vite@*: "catalog:"
+peerDependencyRules:
+  allowAny:
+    - vite
+  allowedVersions:
+    vite: "*"
+allowBuilds:
+  esbuild: true
+  sharp: false
+  workerd: true

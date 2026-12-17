@@ -1,0 +1,102 @@
+name: Forms integration
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  postgres:
+    name: PostgreSQL integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: forms
+          POSTGRES_PASSWORD: forms
+          POSTGRES_DB: forms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U forms -d forms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      STACK_TEST_DATABASE_URL: postgres://forms:forms@localhost:5432/forms
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run -r build
+      - run: pnpm --filter @makerkit/forms-drizzle run test:integration
+      - run: pnpm --filter @makerkit/forms-drizzle run test:load --reporter=verbose
+        env:
+          FORMS_CHECK_LOAD_BUDGETS: "1"
+      - run: pnpm --filter @makerkit/forms-monorepo test:consumer
+      - run: pnpm --filter @makerkit/forms-yjs-cloudflare test:runtime
+      - run: pnpm --filter @makerkit/forms-yjs-cloudflare test:publish
+      - run: pnpm --filter @makerkit/forms-example-vendor-intake exec playwright install --with-deps chromium
+      - run: pnpm --filter @makerkit/forms-example-vendor-intake test:browser
+      - run: pnpm --filter @makerkit/forms-example-vendor-intake test:browser:rerun
+      - name: Fieldwork with React Hook Form
+        env:
+          FIELDWORK_BINDING: rhf
+          STACK_TEST_DATABASE_URL: postgres://forms:forms@localhost:5432/fieldwork_rhf
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" createdb -U forms fieldwork_rhf
+          pnpm --filter @makerkit/forms-example-vendor-intake test:browser
+
+  compatibility:
+    name: Forms compatibility on PostgreSQL ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [16, 17]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:${{ matrix.version }}
+        env:
+          POSTGRES_USER: forms
+          POSTGRES_PASSWORD: forms
+          POSTGRES_DB: forms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U forms -d forms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      STACK_TEST_DATABASE_URL: postgres://forms:forms@localhost:5432/forms
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run -r build
+      - run: pnpm --filter @makerkit/forms-drizzle run test:integration

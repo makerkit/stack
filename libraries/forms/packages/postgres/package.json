@@ -1,0 +1,47 @@
+{
+  "name": "@makerkit/forms-postgres",
+  "version": "1.0.0",
+  "description": "PostgreSQL persistence and migrations",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/postgres#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/forms/packages/postgres"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@makerkit/forms": "workspace:^",
+    "@makerkit/stack-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "catalog:",
+    "pg": "catalog:"
+  },
+  "peerDependencies": {
+    "pg": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

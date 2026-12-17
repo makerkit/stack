@@ -1,0 +1,32 @@
+{
+  "provenance": ["C8", "D4", "EC018"],
+  "input": {
+    "schedule": {
+      "timeZone": "Europe/London",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2023-06-13",
+          "intervals": [
+            {
+              "start": "09:00",
+              "end": "14:00"
+            }
+          ]
+        }
+      ]
+    },
+    "range": {
+      "from": "2023-06-13T10:00:00.123Z",
+      "to": "2023-06-13T10:30:00.456Z"
+    }
+  },
+  "expected": {
+    "intervals": [
+      {
+        "startsAt": "2023-06-13T10:00:00.123Z",
+        "endsAt": "2023-06-13T10:30:00.456Z"
+      }
+    ]
+  }
+}

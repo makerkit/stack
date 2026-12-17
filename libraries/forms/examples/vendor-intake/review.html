@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#172a23" />
+    <title>Review inbox · Fieldwork</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-page="review">
+    <div class="workspace">
+      <aside class="sidebar">
+        <a class="brand" href="/"
+          ><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span>Fieldwork<small>Supplier operations</small></span></a
+        >
+        <nav aria-label="Workspace" class="workspace-nav">
+          <a href="/"
+            ><span class="nav-icon" aria-hidden="true" data-icon="intake"></span>Registration</a
+          >
+          <a href="/studio.html"
+            ><span class="nav-icon" aria-hidden="true" data-icon="author"></span>Form studio</a
+          >
+          <a href="/review.html" aria-current="page"
+            ><span class="nav-icon" aria-hidden="true" data-icon="review"></span>Review inbox</a
+          >
+        </nav>
+        <div class="workspace-name">
+          <span class="workspace-dot" aria-hidden="true"></span> Demo workspace
+        </div>
+      </aside>
+      <div class="workspace-main">
+        <div class="topbar">
+          <span>Supplier operations</span><span class="breadcrumb" aria-hidden="true">/</span
+          ><span>Review inbox</span>
+        </div>
+        <main class="content">
+          <header class="page-heading heading-actions">
+            <div>
+              <h1>Vendor reviews</h1>
+              <p>Review submitted registrations, record decisions, and track corrections.</p>
+            </div>
+            <a class="action-link" href="/">Open registration <span aria-hidden="true">↗</span></a>
+          </header>
+          <section class="card inbox-card" id="review" aria-label="Vendor reviews"></section>
+          <p id="review-status" role="status"></p>
+        </main>
+      </div>
+    </div>
+    <script type="module" src="/src/review.ts"></script>
+  </body>
+</html>

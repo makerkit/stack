@@ -1,0 +1,54 @@
+{
+  "provenance": ["C37", "D5"],
+  "notes": "An empty busy interval is invalid, including when no requested slot would overlap it.",
+  "operation": "generate",
+  "input": {
+    "schedule": {
+      "timeZone": "UTC",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2026-06-01",
+          "intervals": [
+            {
+              "start": "09:00",
+              "end": "12:00"
+            }
+          ]
+        }
+      ]
+    },
+    "bookingType": {
+      "durationMinutes": 60,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 62
+      }
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2026-06-01T00:00:00.000Z",
+    "range": {
+      "from": "2026-06-01T00:00:00.000Z",
+      "to": "2026-06-02T00:00:00.000Z"
+    },
+    "externalBusy": [
+      {
+        "startMs": 1780304400000,
+        "endMs": 1780304400000
+      }
+    ]
+  },
+  "expected": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "details": {
+        "reason": "empty_interval",
+        "value": "1780304400000/1780304400000"
+      }
+    }
+  }
+}

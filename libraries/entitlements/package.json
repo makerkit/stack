@@ -1,0 +1,51 @@
+{
+  "name": "@makerkit/entitlements",
+  "version": "1.0.0",
+  "description": "Tenant-scoped feature and allowance decisions from versioned plans",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/entitlements#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/entitlements"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.mts",
+      "default": "./dist/testing.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run --project unit",
+    "test:consumer": "node --test test/consumer.test.mjs",
+    "test:postgres": "vp test run --project postgres",
+    "api-report": "node ../../tools/standalone-api-report.mjs"
+  },
+  "dependencies": {
+    "@makerkit/stack-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@makerkit/limits": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "pg": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

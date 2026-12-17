@@ -1,0 +1,62 @@
+{
+  "name": "@makerkit/forms-yjs-cloudflare",
+  "version": "1.0.0",
+  "description": "Optional Durable Object rooms for collaborative Forms authoring",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/yjs-cloudflare#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/forms/packages/yjs-cloudflare"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json",
+    "./client": {
+      "types": "./dist/client.d.mts",
+      "default": "./dist/client.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:runtime": "node test/room-smoke.mjs",
+    "test:publish": "node test/publish-smoke.mjs"
+  },
+  "dependencies": {
+    "@makerkit/forms-core": "workspace:^",
+    "@makerkit/forms-yjs": "workspace:^"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@makerkit/forms": "workspace:^",
+    "@makerkit/forms-postgres": "workspace:^",
+    "@makerkit/stack-kit": "workspace:*",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "pg": "catalog:",
+    "yjs": "catalog:"
+  },
+  "peerDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "yjs": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

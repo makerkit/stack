@@ -1,0 +1,45 @@
+node_modules/
+dist/
+coverage/
+.vite/
+.vite-plus/
+*.tgz
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+node_modules
+dist
+dist-ssr
+*.local
+# dotenv environment variable files
+# Editor directories and files
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+# AI agent worktrees
+.claude/worktrees/
+!.vscode/
+# Test coverage output
+coverage
+# Wrangler local state (can contain developer location data)
+.wrangler
+# Keep local kit material outside the library repository.
+/libraries/booking/.mcp.json
+/docs/internal/
+/integrations/

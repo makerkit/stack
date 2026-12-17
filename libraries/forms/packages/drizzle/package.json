@@ -1,0 +1,49 @@
+{
+  "name": "@makerkit/forms-drizzle",
+  "version": "1.0.0",
+  "description": "Drizzle transaction integration",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/drizzle#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/forms/packages/drizzle"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:integration": "vp test run test/postgres.test.ts",
+    "test:load": "vp test run test/postgres-load.test.ts"
+  },
+  "dependencies": {
+    "@makerkit/forms": "workspace:^",
+    "@makerkit/forms-postgres": "workspace:^",
+    "@makerkit/stack-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "catalog:",
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:",
+    "postgres": "catalog:"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

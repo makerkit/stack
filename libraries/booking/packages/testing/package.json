@@ -1,0 +1,59 @@
+{
+  "name": "@makerkit/booking-testing",
+  "version": "1.0.0",
+  "description": "Adapter conformance suite and PostgreSQL integration helpers for @makerkit/booking",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/booking/packages/testing#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/booking/packages/testing"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./integration": {
+      "types": "./dist/integration.d.mts",
+      "default": "./dist/integration.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@makerkit/booking-core": "workspace:^",
+    "fast-check": "catalog:"
+  },
+  "devDependencies": {
+    "@makerkit/booking": "workspace:*",
+    "@types/pg": "catalog:",
+    "pg": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "@makerkit/booking": "workspace:^",
+    "@types/pg": "catalog:",
+    "pg": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@types/pg": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

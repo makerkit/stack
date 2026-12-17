@@ -1,0 +1,43 @@
+{
+  "name": "@makerkit/forms",
+  "version": "1.0.0",
+  "description": "Forms service and collection lifecycle",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/forms#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/forms/packages/forms"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./http": {
+      "types": "./dist/http.d.mts",
+      "default": "./dist/http.mjs"
+    },
+    "./errors": {
+      "types": "./dist/errors.d.mts",
+      "default": "./dist/errors.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@makerkit/forms-core": "workspace:^",
+    "@makerkit/stack-kit": "workspace:*"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

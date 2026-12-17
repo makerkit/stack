@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Makerkit Files demo</title>
+  </head>
+  <body>
+    <main>
+      <h1>Private file attachment</h1>
+      <form id="upload">
+        <p>
+          <label>File <input name="file" type="file" required /></label>
+        </p>
+        <p>
+          <label>Resume ID <input name="resume" autocomplete="off" /></label>
+        </p>
+        <p>
+          <label
+            >Uploader
+            <select name="uploader">
+              <option value="uppy">Uppy</option>
+              <option value="native">Files browser API</option>
+            </select></label
+          >
+        </p>
+        <button>Upload and attach</button>
+        <output role="status" id="status" aria-live="polite"></output>
+      </form>
+      <p><a id="download" hidden>Download attachment</a></p>
+    </main>
+    <script type="module" src="/upload.mjs"></script>
+  </body>
+</html>

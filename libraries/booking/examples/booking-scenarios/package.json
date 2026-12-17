@@ -1,0 +1,13 @@
+{
+  "name": "@makerkit/booking-examples",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "clinic": "vpx clinic.ts",
+    "class": "vpx class.ts",
+    "studio": "vpx studio.ts"
+  },
+  "dependencies": {
+    "@makerkit/booking": "workspace:*"
+  }
+}

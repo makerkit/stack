@@ -1,0 +1,52 @@
+{
+  "provenance": ["C1", "I10"],
+  "input": {
+    "schedule": {
+      "timeZone": "America/New_York",
+      "rules": [
+        {
+          "weekday": 1,
+          "start": "09:00",
+          "end": "17:00"
+        },
+        {
+          "weekday": 2,
+          "start": "09:00",
+          "end": "17:00"
+        },
+        {
+          "weekday": 3,
+          "start": "09:00",
+          "end": "17:00"
+        },
+        {
+          "weekday": 4,
+          "start": "09:00",
+          "end": "17:00"
+        },
+        {
+          "weekday": 5,
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "overrides": []
+    },
+    "range": {
+      "from": "2023-11-05T00:00:00.000Z",
+      "to": "2023-11-08T00:00:00.000Z"
+    }
+  },
+  "expected": {
+    "intervals": [
+      {
+        "startsAt": "2023-11-06T14:00:00.000Z",
+        "endsAt": "2023-11-06T22:00:00.000Z"
+      },
+      {
+        "startsAt": "2023-11-07T14:00:00.000Z",
+        "endsAt": "2023-11-07T22:00:00.000Z"
+      }
+    ]
+  }
+}

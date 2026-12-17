@@ -1,0 +1,303 @@
+[extensions]
+{"name":"btree_gist","schema":"__BTREE_GIST_SCHEMA__"}
+
+[tables]
+{"table":"allocations","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"attendees","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"booking_event_heads","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"booking_events","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"booking_events_pending","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"booking_type_assignments","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"booking_types","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"booking_webhook_cursors","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"bookings","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"idempotency_keys","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"resources","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"schedule_overrides","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"schedule_rules","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"schedules","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+{"table":"schema_migrations","kind":"r","persistence":"p","row_security":false,"force_row_security":false}
+
+[columns]
+{"table":"allocations","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"allocations","position":10,"name":"seats","type":"integer","not_null":true,"default":"1","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"allocations","position":11,"name":"capacity_mode","type":"text","not_null":true,"default":"'exclusive'::text","identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"allocations","position":2,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"allocations","position":3,"name":"booking_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"allocations","position":4,"name":"resource_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"allocations","position":5,"name":"starts_at","type":"timestamp with time zone","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"allocations","position":6,"name":"ends_at","type":"timestamp with time zone","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"allocations","position":7,"name":"blocked_starts_at","type":"timestamp with time zone","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"allocations","position":8,"name":"blocked_ends_at","type":"timestamp with time zone","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"allocations","position":9,"name":"blocking","type":"boolean","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"attendees","position":1,"name":"ordinal","type":"integer","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"attendees","position":10,"name":"metadata","type":"jsonb","not_null":true,"default":"'{}'::jsonb","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"attendees","position":2,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"attendees","position":3,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"attendees","position":4,"name":"booking_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"attendees","position":5,"name":"name","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"attendees","position":6,"name":"email","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"attendees","position":7,"name":"time_zone","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"attendees","position":8,"name":"external_id","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"attendees","position":9,"name":"role","type":"text","not_null":true,"default":"'attendee'::text","identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_event_heads","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_event_heads","position":2,"name":"last_position","type":"bigint","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_events","position":1,"name":"sequence","type":"integer","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_events","position":2,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_events","position":3,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_events","position":4,"name":"booking_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_events","position":5,"name":"type","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_events","position":6,"name":"payload","type":"jsonb","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_events","position":7,"name":"occurred_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_events","position":8,"name":"outbox_position","type":"bigint","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_events_pending","position":1,"name":"sequence","type":"integer","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_events_pending","position":2,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_events_pending","position":3,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_events_pending","position":4,"name":"booking_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_events_pending","position":5,"name":"type","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_events_pending","position":6,"name":"payload","type":"jsonb","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_events_pending","position":7,"name":"occurred_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_type_assignments","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_type_assignments","position":2,"name":"booking_type_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_type_assignments","position":3,"name":"resource_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_type_assignments","position":4,"name":"schedule_id","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_types","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_types","position":10,"name":"booking_window","type":"jsonb","not_null":true,"default":"'{\"days\": 365, \"kind\": \"rolling\"}'::jsonb","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":11,"name":"metadata","type":"jsonb","not_null":true,"default":"'{}'::jsonb","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":12,"name":"archived_at","type":"timestamp with time zone","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":13,"name":"created_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":14,"name":"updated_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":15,"name":"version","type":"integer","not_null":true,"default":"1","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":16,"name":"assignment_strategy","type":"text","not_null":true,"default":"'collective'::text","identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_types","position":17,"name":"last_awarded_resource_id","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_types","position":18,"name":"per_day_limit","type":"integer","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":19,"name":"per_week_limit","type":"integer","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":2,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_types","position":20,"name":"requires_confirmation","type":"boolean","not_null":true,"default":"false","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":21,"name":"limit_time_zone","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_types","position":3,"name":"slug","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_types","position":4,"name":"name","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_types","position":5,"name":"duration_minutes","type":"integer","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":6,"name":"slot_interval_minutes","type":"integer","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":7,"name":"buffer_before_minutes","type":"integer","not_null":true,"default":"0","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":8,"name":"buffer_after_minutes","type":"integer","not_null":true,"default":"0","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_types","position":9,"name":"min_notice_minutes","type":"integer","not_null":true,"default":"0","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_webhook_cursors","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_webhook_cursors","position":2,"name":"consumer_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_webhook_cursors","position":3,"name":"position","type":"bigint","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_webhook_cursors","position":4,"name":"lease_token","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"booking_webhook_cursors","position":5,"name":"lease_until","type":"timestamp with time zone","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"booking_webhook_cursors","position":6,"name":"retry_at","type":"timestamp with time zone","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"bookings","position":10,"name":"cancellation_reason","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"bookings","position":11,"name":"created_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":12,"name":"updated_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":13,"name":"series_id","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"bookings","position":14,"name":"series_index","type":"integer","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":15,"name":"hold_expires_at","type":"timestamp with time zone","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":16,"name":"approval_required","type":"boolean","not_null":true,"default":"false","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":2,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"bookings","position":3,"name":"booking_type_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"bookings","position":4,"name":"status","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"bookings","position":5,"name":"starts_at","type":"timestamp with time zone","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":6,"name":"ends_at","type":"timestamp with time zone","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":7,"name":"version","type":"integer","not_null":true,"default":"1","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":8,"name":"metadata","type":"jsonb","not_null":true,"default":"'{}'::jsonb","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"bookings","position":9,"name":"cancelled_at","type":"timestamp with time zone","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"idempotency_keys","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"idempotency_keys","position":2,"name":"scope","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"idempotency_keys","position":3,"name":"key","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"idempotency_keys","position":4,"name":"request_hash","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"idempotency_keys","position":5,"name":"hash_version","type":"smallint","not_null":true,"default":"1","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"idempotency_keys","position":6,"name":"booking_id","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"idempotency_keys","position":7,"name":"created_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"idempotency_keys","position":8,"name":"expires_at","type":"timestamp with time zone","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"resources","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"resources","position":10,"name":"version","type":"integer","not_null":true,"default":"1","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"resources","position":11,"name":"capacity","type":"integer","not_null":true,"default":"1","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"resources","position":2,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"resources","position":3,"name":"kind","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"resources","position":4,"name":"name","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"resources","position":5,"name":"default_schedule_id","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"resources","position":6,"name":"metadata","type":"jsonb","not_null":true,"default":"'{}'::jsonb","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"resources","position":7,"name":"archived_at","type":"timestamp with time zone","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"resources","position":8,"name":"created_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"resources","position":9,"name":"updated_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedule_overrides","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedule_overrides","position":2,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedule_overrides","position":3,"name":"schedule_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedule_overrides","position":4,"name":"date","type":"date","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedule_overrides","position":5,"name":"start_minute","type":"smallint","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedule_overrides","position":6,"name":"end_minute","type":"smallint","not_null":false,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedule_overrides","position":7,"name":"mode","type":"text","not_null":true,"default":"'replace'::text","identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedule_rules","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedule_rules","position":2,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedule_rules","position":3,"name":"schedule_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedule_rules","position":4,"name":"weekday","type":"smallint","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedule_rules","position":5,"name":"start_minute","type":"smallint","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedule_rules","position":6,"name":"end_minute","type":"smallint","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedules","position":1,"name":"tenant_id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedules","position":2,"name":"id","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedules","position":3,"name":"resource_id","type":"text","not_null":false,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedules","position":4,"name":"name","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedules","position":5,"name":"time_zone","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schedules","position":6,"name":"created_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedules","position":7,"name":"updated_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schedules","position":8,"name":"version","type":"integer","not_null":true,"default":"1","identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schema_migrations","position":1,"name":"namespace","type":"text","not_null":true,"default":"'core'::text","identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schema_migrations","position":2,"name":"version","type":"integer","not_null":true,"default":null,"identity":"","generated":"","collation_schema":null,"collation":null}
+{"table":"schema_migrations","position":3,"name":"name","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schema_migrations","position":4,"name":"checksum","type":"text","not_null":true,"default":null,"identity":"","generated":"","collation_schema":"pg_catalog","collation":"default"}
+{"table":"schema_migrations","position":5,"name":"applied_at","type":"timestamp with time zone","not_null":true,"default":"date_trunc('milliseconds'::text, now())","identity":"","generated":"","collation_schema":null,"collation":null}
+
+[constraints]
+{"table":"allocations","name":"allocations_blocked_ends_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, blocked_ends_at) = blocked_ends_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_blocked_starts_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, blocked_starts_at) = blocked_starts_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_capacity_mode_check","kind":"c","definition":"CHECK ((capacity_mode = ANY (ARRAY['exclusive'::text, 'shared'::text])))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_check","kind":"c","definition":"CHECK ((ends_at > starts_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_check1","kind":"c","definition":"CHECK ((blocked_ends_at > blocked_starts_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_check2","kind":"c","definition":"CHECK (((blocked_starts_at <= starts_at) AND (blocked_ends_at >= ends_at)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_ends_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, ends_at) = ends_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_no_overlap","kind":"x","definition":"EXCLUDE USING gist (tenant_id WITH =, resource_id WITH =, tstzrange(blocked_starts_at, blocked_ends_at, '[)'::text) WITH &&) WHERE (blocking)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_seats_check","kind":"c","definition":"CHECK (((seats >= 1) AND (seats <= 32767)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_shared_nonblocking_check","kind":"c","definition":"CHECK (((capacity_mode <> 'shared'::text) OR (NOT blocking)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_starts_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, starts_at) = starts_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_tenant_id_booking_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, booking_id) REFERENCES __BOOKING_SCHEMA__.bookings(tenant_id, id) ON DELETE CASCADE","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_tenant_id_booking_id_resource_id_key","kind":"u","definition":"UNIQUE (tenant_id, booking_id, resource_id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"allocations","name":"allocations_tenant_id_resource_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, resource_id) REFERENCES __BOOKING_SCHEMA__.resources(tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"attendees","name":"attendees_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"attendees","name":"attendees_tenant_id_booking_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, booking_id) REFERENCES __BOOKING_SCHEMA__.bookings(tenant_id, id) ON DELETE CASCADE","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_event_heads","name":"booking_event_heads_last_position_check","kind":"c","definition":"CHECK ((last_position > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_event_heads","name":"booking_event_heads_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events","name":"booking_events_occurred_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, occurred_at) = occurred_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events","name":"booking_events_outbox_position_check","kind":"c","definition":"CHECK ((outbox_position > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events","name":"booking_events_outbox_unique","kind":"u","definition":"UNIQUE (tenant_id, outbox_position)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events","name":"booking_events_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events","name":"booking_events_sequence_check","kind":"c","definition":"CHECK ((sequence > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events","name":"booking_events_tenant_id_booking_id_sequence_key","kind":"u","definition":"UNIQUE (tenant_id, booking_id, sequence)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events_pending","name":"booking_events_pending_occurred_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, occurred_at) = occurred_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events_pending","name":"booking_events_pending_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events_pending","name":"booking_events_pending_sequence_check","kind":"c","definition":"CHECK ((sequence > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events_pending","name":"booking_events_pending_tenant_id_booking_id_sequence_key","kind":"u","definition":"UNIQUE (tenant_id, booking_id, sequence)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_events_pending","name":"flush_booking_event","kind":"t","definition":"TRIGGER DEFERRABLE INITIALLY DEFERRED","deferrable":true,"initially_deferred":true,"validated":true}
+{"table":"booking_type_assignments","name":"booking_type_assignments_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, booking_type_id, resource_id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_type_assignments","name":"booking_type_assignments_tenant_id_booking_type_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, booking_type_id) REFERENCES __BOOKING_SCHEMA__.booking_types(tenant_id, id) ON DELETE CASCADE","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_type_assignments","name":"booking_type_assignments_tenant_id_resource_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, resource_id) REFERENCES __BOOKING_SCHEMA__.resources(tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_type_assignments","name":"booking_type_assignments_tenant_id_schedule_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, schedule_id) REFERENCES __BOOKING_SCHEMA__.schedules(tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_archived_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, archived_at) = archived_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_assignment_strategy_check","kind":"c","definition":"CHECK ((assignment_strategy = ANY (ARRAY['collective'::text, 'round-robin'::text])))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_buffer_after_minutes_check","kind":"c","definition":"CHECK ((buffer_after_minutes >= 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_buffer_before_minutes_check","kind":"c","definition":"CHECK ((buffer_before_minutes >= 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_created_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, created_at) = created_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_duration_minutes_check","kind":"c","definition":"CHECK ((duration_minutes > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_duration_minutes_check1","kind":"c","definition":"CHECK ((duration_minutes <= 527040))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_limit_time_zone_check","kind":"c","definition":"CHECK (((limit_time_zone IS NULL) OR (((length(limit_time_zone) >= 1) AND (length(limit_time_zone) <= 64)) AND ((per_day_limit IS NOT NULL) OR (per_week_limit IS NOT NULL)))))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_min_notice_minutes_check","kind":"c","definition":"CHECK ((min_notice_minutes >= 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_per_day_limit_check","kind":"c","definition":"CHECK (((per_day_limit >= 1) AND (per_day_limit <= 32767)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_per_week_limit_check","kind":"c","definition":"CHECK (((per_week_limit >= 1) AND (per_week_limit <= 32767)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_slot_interval_minutes_check","kind":"c","definition":"CHECK ((slot_interval_minutes > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_updated_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, updated_at) = updated_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_types","name":"booking_types_version_check","kind":"c","definition":"CHECK ((version > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_webhook_cursors","name":"booking_webhook_cursors_lease_check","kind":"c","definition":"CHECK (((lease_token IS NULL) = (lease_until IS NULL)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_webhook_cursors","name":"booking_webhook_cursors_lease_until_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, lease_until) = lease_until))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_webhook_cursors","name":"booking_webhook_cursors_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, consumer_id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_webhook_cursors","name":"booking_webhook_cursors_position_check","kind":"c","definition":"CHECK ((\"position\" >= 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"booking_webhook_cursors","name":"booking_webhook_cursors_retry_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, retry_at) = retry_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_cancelled_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, cancelled_at) = cancelled_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_check","kind":"c","definition":"CHECK ((ends_at > starts_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_created_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, created_at) = created_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_ends_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, ends_at) = ends_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_hold_expires_at_check","kind":"c","definition":"CHECK ((hold_expires_at = date_trunc('milliseconds'::text, hold_expires_at)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_series_membership_check","kind":"c","definition":"CHECK ((((series_id IS NULL) AND (series_index IS NULL)) OR ((series_id IS NOT NULL) AND (length(series_id) > 0) AND (series_index IS NOT NULL) AND ((series_index >= 0) AND (series_index <= 51)) AND ((series_index = 0) = (series_id = id)))))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_starts_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, starts_at) = starts_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_status_check","kind":"c","definition":"CHECK (((status = 'held'::text) OR (status = 'pending'::text) OR (status = 'confirmed'::text) OR (status = 'cancelled'::text) OR (status = 'rejected'::text) OR (status = 'expired'::text)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_tenant_id_booking_type_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, booking_type_id) REFERENCES __BOOKING_SCHEMA__.booking_types(tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"bookings","name":"bookings_updated_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, updated_at) = updated_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"idempotency_keys","name":"idempotency_keys_created_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, created_at) = created_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"idempotency_keys","name":"idempotency_keys_expires_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, expires_at) = expires_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"idempotency_keys","name":"idempotency_keys_key_check","kind":"c","definition":"CHECK ((length(key) <= 255))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"idempotency_keys","name":"idempotency_keys_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, scope, key)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"resources","name":"resources_archived_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, archived_at) = archived_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"resources","name":"resources_capacity_check","kind":"c","definition":"CHECK (((capacity >= 1) AND (capacity <= 32767)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"resources","name":"resources_created_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, created_at) = created_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"resources","name":"resources_default_schedule_fk","kind":"f","definition":"FOREIGN KEY (tenant_id, default_schedule_id) REFERENCES __BOOKING_SCHEMA__.schedules(tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"resources","name":"resources_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"resources","name":"resources_updated_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, updated_at) = updated_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"resources","name":"resources_version_check","kind":"c","definition":"CHECK ((version > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_overrides","name":"schedule_overrides_check","kind":"c","definition":"CHECK (((start_minute IS NULL) = (end_minute IS NULL)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_overrides","name":"schedule_overrides_check1","kind":"c","definition":"CHECK (((end_minute IS NULL) OR (end_minute > start_minute)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_overrides","name":"schedule_overrides_date_check","kind":"c","definition":"CHECK ((date >= '0001-01-01'::date))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_overrides","name":"schedule_overrides_end_minute_check","kind":"c","definition":"CHECK (((end_minute >= 1) AND (end_minute <= 1440)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_overrides","name":"schedule_overrides_mode_check","kind":"c","definition":"CHECK ((mode = 'replace'::text))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_overrides","name":"schedule_overrides_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_overrides","name":"schedule_overrides_start_minute_check","kind":"c","definition":"CHECK (((start_minute >= 0) AND (start_minute <= 1439)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_overrides","name":"schedule_overrides_tenant_id_schedule_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, schedule_id) REFERENCES __BOOKING_SCHEMA__.schedules(tenant_id, id) ON DELETE CASCADE","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_rules","name":"schedule_rules_check","kind":"c","definition":"CHECK ((end_minute > start_minute))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_rules","name":"schedule_rules_end_minute_check","kind":"c","definition":"CHECK (((end_minute >= 1) AND (end_minute <= 1440)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_rules","name":"schedule_rules_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_rules","name":"schedule_rules_start_minute_check","kind":"c","definition":"CHECK (((start_minute >= 0) AND (start_minute <= 1439)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_rules","name":"schedule_rules_tenant_id_schedule_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, schedule_id) REFERENCES __BOOKING_SCHEMA__.schedules(tenant_id, id) ON DELETE CASCADE","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedule_rules","name":"schedule_rules_weekday_check","kind":"c","definition":"CHECK (((weekday >= 1) AND (weekday <= 7)))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedules","name":"schedules_created_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, created_at) = created_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedules","name":"schedules_pkey","kind":"p","definition":"PRIMARY KEY (tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedules","name":"schedules_tenant_id_resource_id_fkey","kind":"f","definition":"FOREIGN KEY (tenant_id, resource_id) REFERENCES __BOOKING_SCHEMA__.resources(tenant_id, id)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedules","name":"schedules_updated_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, updated_at) = updated_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schedules","name":"schedules_version_check","kind":"c","definition":"CHECK ((version > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schema_migrations","name":"schema_migrations_applied_at_check","kind":"c","definition":"CHECK ((date_trunc('milliseconds'::text, applied_at) = applied_at))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schema_migrations","name":"schema_migrations_checksum_check","kind":"c","definition":"CHECK ((checksum ~ '^[0-9a-f]{64}$'::text))","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schema_migrations","name":"schema_migrations_pkey","kind":"p","definition":"PRIMARY KEY (namespace, version)","deferrable":false,"initially_deferred":false,"validated":true}
+{"table":"schema_migrations","name":"schema_migrations_version_check","kind":"c","definition":"CHECK ((version > 0))","deferrable":false,"initially_deferred":false,"validated":true}
+
+[indexes]
+{"table":"allocations","name":"allocations_no_overlap","definition":"CREATE INDEX allocations_no_overlap ON __BOOKING_SCHEMA__.allocations USING gist (tenant_id, resource_id, tstzrange(blocked_starts_at, blocked_ends_at, '[)'::text)) WHERE blocking","valid":true,"ready":true}
+{"table":"allocations","name":"allocations_pkey","definition":"CREATE UNIQUE INDEX allocations_pkey ON __BOOKING_SCHEMA__.allocations USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"allocations","name":"allocations_shared_overlap_idx","definition":"CREATE INDEX allocations_shared_overlap_idx ON __BOOKING_SCHEMA__.allocations USING gist (tenant_id, resource_id, tstzrange(blocked_starts_at, blocked_ends_at, '[)'::text)) WHERE (capacity_mode = 'shared'::text)","valid":true,"ready":true}
+{"table":"allocations","name":"allocations_tenant_id_booking_id_resource_id_key","definition":"CREATE UNIQUE INDEX allocations_tenant_id_booking_id_resource_id_key ON __BOOKING_SCHEMA__.allocations USING btree (tenant_id, booking_id, resource_id)","valid":true,"ready":true}
+{"table":"attendees","name":"attendees_booking_idx","definition":"CREATE INDEX attendees_booking_idx ON __BOOKING_SCHEMA__.attendees USING btree (tenant_id, booking_id)","valid":true,"ready":true}
+{"table":"attendees","name":"attendees_pkey","definition":"CREATE UNIQUE INDEX attendees_pkey ON __BOOKING_SCHEMA__.attendees USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"booking_event_heads","name":"booking_event_heads_pkey","definition":"CREATE UNIQUE INDEX booking_event_heads_pkey ON __BOOKING_SCHEMA__.booking_event_heads USING btree (tenant_id)","valid":true,"ready":true}
+{"table":"booking_events","name":"booking_events_booking_occurred_idx","definition":"CREATE INDEX booking_events_booking_occurred_idx ON __BOOKING_SCHEMA__.booking_events USING btree (tenant_id, booking_id, occurred_at)","valid":true,"ready":true}
+{"table":"booking_events","name":"booking_events_outbox_unique","definition":"CREATE UNIQUE INDEX booking_events_outbox_unique ON __BOOKING_SCHEMA__.booking_events USING btree (tenant_id, outbox_position)","valid":true,"ready":true}
+{"table":"booking_events","name":"booking_events_pkey","definition":"CREATE UNIQUE INDEX booking_events_pkey ON __BOOKING_SCHEMA__.booking_events USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"booking_events","name":"booking_events_tenant_id_booking_id_sequence_key","definition":"CREATE UNIQUE INDEX booking_events_tenant_id_booking_id_sequence_key ON __BOOKING_SCHEMA__.booking_events USING btree (tenant_id, booking_id, sequence)","valid":true,"ready":true}
+{"table":"booking_events_pending","name":"booking_events_pending_pkey","definition":"CREATE UNIQUE INDEX booking_events_pending_pkey ON __BOOKING_SCHEMA__.booking_events_pending USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"booking_events_pending","name":"booking_events_pending_tenant_id_booking_id_sequence_key","definition":"CREATE UNIQUE INDEX booking_events_pending_tenant_id_booking_id_sequence_key ON __BOOKING_SCHEMA__.booking_events_pending USING btree (tenant_id, booking_id, sequence)","valid":true,"ready":true}
+{"table":"booking_type_assignments","name":"booking_type_assignments_pkey","definition":"CREATE UNIQUE INDEX booking_type_assignments_pkey ON __BOOKING_SCHEMA__.booking_type_assignments USING btree (tenant_id, booking_type_id, resource_id)","valid":true,"ready":true}
+{"table":"booking_type_assignments","name":"booking_type_assignments_resource_idx","definition":"CREATE INDEX booking_type_assignments_resource_idx ON __BOOKING_SCHEMA__.booking_type_assignments USING btree (tenant_id, resource_id)","valid":true,"ready":true}
+{"table":"booking_type_assignments","name":"booking_type_assignments_schedule_idx","definition":"CREATE INDEX booking_type_assignments_schedule_idx ON __BOOKING_SCHEMA__.booking_type_assignments USING btree (tenant_id, schedule_id) WHERE (schedule_id IS NOT NULL)","valid":true,"ready":true}
+{"table":"booking_types","name":"booking_types_page_idx","definition":"CREATE INDEX booking_types_page_idx ON __BOOKING_SCHEMA__.booking_types USING btree (tenant_id, id COLLATE \"C\")","valid":true,"ready":true}
+{"table":"booking_types","name":"booking_types_pkey","definition":"CREATE UNIQUE INDEX booking_types_pkey ON __BOOKING_SCHEMA__.booking_types USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"booking_types","name":"booking_types_slug_unique","definition":"CREATE UNIQUE INDEX booking_types_slug_unique ON __BOOKING_SCHEMA__.booking_types USING btree (tenant_id, slug) WHERE (slug IS NOT NULL)","valid":true,"ready":true}
+{"table":"booking_webhook_cursors","name":"booking_webhook_cursors_pkey","definition":"CREATE UNIQUE INDEX booking_webhook_cursors_pkey ON __BOOKING_SCHEMA__.booking_webhook_cursors USING btree (tenant_id, consumer_id)","valid":true,"ready":true}
+{"table":"bookings","name":"bookings_due_holds_idx","definition":"CREATE INDEX bookings_due_holds_idx ON __BOOKING_SCHEMA__.bookings USING btree (tenant_id, hold_expires_at, id COLLATE \"C\") WHERE ((status = 'held'::text) AND (hold_expires_at IS NOT NULL))","valid":true,"ready":true}
+{"table":"bookings","name":"bookings_limit_type_idx","definition":"CREATE INDEX bookings_limit_type_idx ON __BOOKING_SCHEMA__.bookings USING btree (tenant_id, booking_type_id) WHERE (status = ANY (ARRAY['held'::text, 'pending'::text, 'confirmed'::text]))","valid":true,"ready":true}
+{"table":"bookings","name":"bookings_overlap_idx","definition":"CREATE INDEX bookings_overlap_idx ON __BOOKING_SCHEMA__.bookings USING gist (tenant_id, tstzrange(starts_at, ends_at, '[)'::text))","valid":true,"ready":true}
+{"table":"bookings","name":"bookings_page_idx","definition":"CREATE INDEX bookings_page_idx ON __BOOKING_SCHEMA__.bookings USING btree (tenant_id, starts_at, id COLLATE \"C\")","valid":true,"ready":true}
+{"table":"bookings","name":"bookings_pkey","definition":"CREATE UNIQUE INDEX bookings_pkey ON __BOOKING_SCHEMA__.bookings USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"bookings","name":"bookings_series_member_idx","definition":"CREATE UNIQUE INDEX bookings_series_member_idx ON __BOOKING_SCHEMA__.bookings USING btree (tenant_id, series_id, series_index) WHERE (series_id IS NOT NULL)","valid":true,"ready":true}
+{"table":"bookings","name":"bookings_starts_at_idx","definition":"CREATE INDEX bookings_starts_at_idx ON __BOOKING_SCHEMA__.bookings USING btree (tenant_id, starts_at)","valid":true,"ready":true}
+{"table":"idempotency_keys","name":"idempotency_keys_expires_at_idx","definition":"CREATE INDEX idempotency_keys_expires_at_idx ON __BOOKING_SCHEMA__.idempotency_keys USING btree (tenant_id, expires_at)","valid":true,"ready":true}
+{"table":"idempotency_keys","name":"idempotency_keys_pkey","definition":"CREATE UNIQUE INDEX idempotency_keys_pkey ON __BOOKING_SCHEMA__.idempotency_keys USING btree (tenant_id, scope, key)","valid":true,"ready":true}
+{"table":"resources","name":"resources_default_schedule_idx","definition":"CREATE INDEX resources_default_schedule_idx ON __BOOKING_SCHEMA__.resources USING btree (tenant_id, default_schedule_id) WHERE (default_schedule_id IS NOT NULL)","valid":true,"ready":true}
+{"table":"resources","name":"resources_page_idx","definition":"CREATE INDEX resources_page_idx ON __BOOKING_SCHEMA__.resources USING btree (tenant_id, id COLLATE \"C\")","valid":true,"ready":true}
+{"table":"resources","name":"resources_pkey","definition":"CREATE UNIQUE INDEX resources_pkey ON __BOOKING_SCHEMA__.resources USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"schedule_overrides","name":"schedule_overrides_pkey","definition":"CREATE UNIQUE INDEX schedule_overrides_pkey ON __BOOKING_SCHEMA__.schedule_overrides USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"schedule_overrides","name":"schedule_overrides_schedule_date_idx","definition":"CREATE INDEX schedule_overrides_schedule_date_idx ON __BOOKING_SCHEMA__.schedule_overrides USING btree (tenant_id, schedule_id, date)","valid":true,"ready":true}
+{"table":"schedule_rules","name":"schedule_rules_pkey","definition":"CREATE UNIQUE INDEX schedule_rules_pkey ON __BOOKING_SCHEMA__.schedule_rules USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"schedule_rules","name":"schedule_rules_schedule_idx","definition":"CREATE INDEX schedule_rules_schedule_idx ON __BOOKING_SCHEMA__.schedule_rules USING btree (tenant_id, schedule_id)","valid":true,"ready":true}
+{"table":"schedules","name":"schedules_page_idx","definition":"CREATE INDEX schedules_page_idx ON __BOOKING_SCHEMA__.schedules USING btree (tenant_id, id COLLATE \"C\")","valid":true,"ready":true}
+{"table":"schedules","name":"schedules_pkey","definition":"CREATE UNIQUE INDEX schedules_pkey ON __BOOKING_SCHEMA__.schedules USING btree (tenant_id, id)","valid":true,"ready":true}
+{"table":"schedules","name":"schedules_resource_idx","definition":"CREATE INDEX schedules_resource_idx ON __BOOKING_SCHEMA__.schedules USING btree (tenant_id, resource_id)","valid":true,"ready":true}
+{"table":"schema_migrations","name":"schema_migrations_pkey","definition":"CREATE UNIQUE INDEX schema_migrations_pkey ON __BOOKING_SCHEMA__.schema_migrations USING btree (namespace, version)","valid":true,"ready":true}
+
+[triggers]
+{"table":"booking_events","name":"assign_event_position","definition":"CREATE TRIGGER assign_event_position BEFORE INSERT ON __BOOKING_SCHEMA__.booking_events FOR EACH ROW EXECUTE FUNCTION __BOOKING_SCHEMA__.assign_event_position()","enabled":"O"}
+{"table":"booking_events_pending","name":"flush_booking_event","definition":"CREATE CONSTRAINT TRIGGER flush_booking_event AFTER INSERT ON __BOOKING_SCHEMA__.booking_events_pending DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION __BOOKING_SCHEMA__.flush_booking_event()","enabled":"O"}
+
+[functions]
+{"name":"assign_event_position","arguments":"","result":"trigger","language":"plpgsql","security_definer":true,"settings":["search_path=pg_catalog, pg_temp"],"volatility":"v","strict":false,"parallel":"u","public_execute":false,"source_checksum":"6c63a1b6195d28b0817bc74fe61410b1dcdcdf406b42926cb86460df696ef2f9"}
+{"name":"execute_command","arguments":"cmd jsonb","result":"jsonb","language":"plpgsql","security_definer":false,"settings":["search_path=pg_catalog, pg_temp"],"volatility":"v","strict":false,"parallel":"u","public_execute":false,"source_checksum":"99a7849c0696356c42b2a044d2f4a3343f11034b98d4b9370535f9c0cd859203"}
+{"name":"flush_booking_event","arguments":"","result":"trigger","language":"plpgsql","security_definer":true,"settings":["search_path=pg_catalog, pg_temp"],"volatility":"v","strict":false,"parallel":"u","public_execute":false,"source_checksum":"25e58e748456a679055f012d339bae5eb8ee1d70465e251bd22ec32a973754eb"}

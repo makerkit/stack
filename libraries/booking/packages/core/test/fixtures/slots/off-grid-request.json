@@ -1,0 +1,44 @@
+{
+  "provenance": ["C38", "D1", "S1"],
+  "notes": "Well-formed future request; rejection is data.",
+  "operation": "validate",
+  "input": {
+    "schedule": {
+      "timeZone": "UTC",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2026-06-01",
+          "intervals": [
+            {
+              "start": "09:00",
+              "end": "12:00"
+            }
+          ]
+        }
+      ]
+    },
+    "bookingType": {
+      "durationMinutes": 60,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 62
+      }
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2026-06-01T00:00:00.000Z",
+    "startsAt": "2026-06-01T09:15:00.000Z"
+  },
+  "expected": {
+    "valid": false,
+    "code": "OUTSIDE_AVAILABILITY",
+    "details": {
+      "reason": "off_grid",
+      "value": "2026-06-01T09:15:00.000Z"
+    }
+  }
+}

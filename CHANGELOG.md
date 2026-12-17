@@ -1,0 +1,76 @@
+# MakerKit Stack changelog
+
+## 1.0.0
+
+Initial release · Prepared 2026-12-17
+
+Stack brings 14 TypeScript libraries and their shared foundation, Stack Kit,
+to a single [MIT-licensed](LICENSE) release. The [27 npm packages](.changeset/config.json)
+share one version. Install only the services, adapters, and test helpers your
+application uses.
+
+Start with the [clinic example](README.md#try-an-example) to book a clinician and
+an exam room together, or [meter AI credits](libraries/usage-metering/examples/README.md)
+to combine plan limits, reservations, and usage records.
+
+### Added
+
+- **Scheduling.** [Booking](libraries/booking/README.md) finds available slots,
+  holds them temporarily, and books people, rooms, or equipment. Schedule
+  recurring meetings, rotate hosts, or reserve seats in a shared session.
+- **Forms and files.** Publish versioned [forms](libraries/forms/README.md),
+  save drafts, and collect submissions. [Files](libraries/files/README.md)
+  supports resumable uploads to R2 or S3-compatible storage and verifies
+  file contents before attachment.
+- **Data operations.** Preview CSV [imports](libraries/imports/README.md)
+  and track each row in a [bulk operation](libraries/bulk-operations/README.md).
+  Resume interrupted imports and [CSV exports](libraries/data-exports/README.md)
+  from the last checkpoint.
+- **Plans and usage.** [Entitlements](libraries/entitlements/README.md)
+  resolves plan features and tenant overrides. [Limits](libraries/limits/README.md)
+  reserves and settles allowances. [Usage Metering](libraries/usage-metering/README.md)
+  records usage in an append-only ledger and reports totals by UTC day.
+- **Team workflows.** [Conversations](libraries/conversations/README.md)
+  keeps ordered threads on product records. [Shared Inbox](libraries/shared-inbox/README.md)
+  adds assignment and waiting states. Use [Approvals](libraries/approvals/README.md)
+  to review a specific version of a reply or another record before acting on it.
+- **Delivery.** [Notifications](libraries/notifications/README.md) saves an
+  inbox item and queues its email in one transaction.
+  [Integrations](libraries/integrations/README.md) signs outgoing webhooks,
+  tracks delivery attempts, and deduplicates incoming events.
+- **Shared infrastructure.** [Stack Kit](libraries/stack-kit/README.md)
+  provides typed errors, cursors, retry policies, PostgreSQL migrations, and
+  adapters for node-postgres, postgres.js, and PGlite. Libraries can share
+  an application transaction and run their migrations in local PGlite tests.
+
+### Forms and survey workflows
+
+- Build conversational forms with grouped screens, answer recall, localized
+  questions, deterministic ordering, and opt-in prefills. Register `surveyFields`
+  to use rankings and matrices. A route can include up to 100 steps.
+- Publish reusable questions, choice sets, and lookup snapshots per tenant.
+  Pin field versions when publishing and verify dependent selections against
+  the submitted answers, including answers in repeat rows.
+- Recover drafts after retries and pause autosave if recovery storage fails.
+  A `superseded` rebase result tells the client to load the migrated draft.
+  Reviewers and exports retain opaque lookup IDs.
+
+### Upgrading from a preview
+
+For a new installation, follow [database setup](README.md#database-setup).
+Existing preview users should back up their data and check the migration ledger
+before running the release migrations. Never overwrite a recorded checksum.
+
+- **Booking, Integrations, and Usage Metering** have different checksums from
+  versioned previews. Install into fresh schemas and transfer the data you need.
+- **Forms** has a single initial migration including the field library. Follow
+  the [installation and baseline guide](libraries/forms/packages/postgres/README.md#version-1-installation)
+  for untracked previews. Use a fresh schema for disposable databases with an
+  older checksum. Upgrade readers and collector endpoints before enabling new
+  fields. Pass `customFields` to `evaluatePrivateScores` when evaluating custom
+  answers.
+- **Shared Inbox** depends on Conversations. Install Conversations first.
+  Earlier inbox previews may have a different checksum for the first migration.
+  See the [inbox setup guide](libraries/shared-inbox/README.md).
+- **Entitlements** uses tenant-scoped clients, versioned plans, and typed
+  decisions. See the [API migration guide](libraries/entitlements/MIGRATING.md).

@@ -1,0 +1,57 @@
+{
+  "provenance": ["C34", "D6"],
+  "notes": "Authored from the documented contract; UTC endpoints calculated independently of the engine.",
+  "operation": "generate",
+  "input": {
+    "schedule": {
+      "timeZone": "Asia/Kolkata",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2026-06-01",
+          "intervals": [
+            {
+              "start": "23:00",
+              "end": "24:00"
+            }
+          ]
+        },
+        {
+          "date": "2026-06-02",
+          "intervals": [
+            {
+              "start": "00:00",
+              "end": "01:00"
+            }
+          ]
+        }
+      ]
+    },
+    "bookingType": {
+      "durationMinutes": 60,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 0
+      }
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2026-06-01T17:30:00.000Z",
+    "range": {
+      "from": "2026-06-01T00:00:00.000Z",
+      "to": "2026-06-02T01:00:00.000Z"
+    }
+  },
+  "expected": {
+    "slots": [
+      {
+        "startsAt": "2026-06-01T17:30:00.000Z",
+        "endsAt": "2026-06-01T18:30:00.000Z",
+        "resourceIds": ["resource"]
+      }
+    ]
+  }
+}

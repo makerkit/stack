@@ -1,0 +1,48 @@
+{
+  "provenance": ["N3", "P19"],
+  "notes": "Authored from the documented contract; UTC endpoints calculated independently of the engine.",
+  "operation": "generate",
+  "input": {
+    "schedule": {
+      "timeZone": "Asia/Kathmandu",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2026-01-12",
+          "intervals": [
+            {
+              "start": "09:00",
+              "end": "10:00"
+            }
+          ]
+        }
+      ]
+    },
+    "bookingType": {
+      "durationMinutes": 60,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 62
+      }
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2026-01-11T03:15:00.000Z",
+    "range": {
+      "from": "2026-01-11T03:15:00.000Z",
+      "to": "2026-01-12T04:15:00.000Z"
+    }
+  },
+  "expected": {
+    "slots": [
+      {
+        "startsAt": "2026-01-12T03:15:00.000Z",
+        "endsAt": "2026-01-12T04:15:00.000Z",
+        "resourceIds": ["resource"]
+      }
+    ]
+  }
+}

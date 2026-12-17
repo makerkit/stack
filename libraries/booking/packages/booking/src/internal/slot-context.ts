@@ -1,0 +1,342 @@
+import { assertBookingLimitsSupported } from "./booking-limits.ts";
+import {
+  BookingError,
+  fromEpochMs,
+  parseInterval,
+  toEpochMs,
+  validateBookingRequest,
+} from "@makerkit/booking-core";
+import type {
+  Assignment,
+  BookingType,
+  InstantInput,
+  IntervalMs,
+  Resource,
+  Schedule,
+  Slot,
+  ValidateBookingRequestResult,
+} from "@makerkit/booking-core";
+import type { BlockedRange } from "../adapter.ts";
+import type { MetadataSchemas } from "../metadata.ts";
+import type { OperationOptions } from "../options.ts";
+import { assertAssignmentCount } from "./assignment-count.ts";
+import {
+  assertCapacitySupported,
+  capacityBlockedRanges,
+  MAX_BUSY_RANGES_PER_RESOURCE,
+  normalizeSeatCount,
+} from "./capacity.ts";
+import { compareText } from "./compare-text.ts";
+import type { ServiceContext } from "./context.ts";
+import { validateOperationOptions } from "./operation-options.ts";
+import { readResource } from "./read-resource.ts";
+import { assertIdentifier, parseField, validationError } from "./validation.ts";
+
+interface ResourceSchedule {
+  resourceId: string;
+  resourceVersion: number;
+  schedule: Schedule;
+  capacity?: number;
+}
+
+export interface SlotContext {
+  bookingType: BookingType;
+  resources: ResourceSchedule[];
+  selectOne: boolean;
+  seats: number;
+}
+
+export function assertRoundRobinSupported<Tx>(context: ServiceContext<Tx, MetadataSchemas>): void {
+  if (context.adapter.capabilities.roundRobin !== true) {
+    throw validationError("unsupported_assignment_strategy", "round-robin", ["assignmentStrategy"]);
+  }
+}
+
+/** Loads active tenant-local configuration without reading the operation clock. */
+export async function resolveSlotContext<Tx>(
+  context: ServiceContext<Tx, MetadataSchemas>,
+  tenantId: string,
+  input: { bookingTypeId: string; resourceId?: string; seats?: number },
+  options?: OperationOptions<Tx>,
+  bookedResourceIds?: string[],
+): Promise<SlotContext> {
+  assertIdentifier(input.bookingTypeId, ["bookingTypeId"]);
+  if (input.resourceId !== undefined) {
+    assertIdentifier(input.resourceId, ["resourceId"]);
+  }
+
+  const seats = normalizeSeatCount(input.seats, "seats");
+  assertCapacitySupported(context, "seats", seats);
+  options = validateOperationOptions(context, options);
+  const bookingType = await context.adapter.read.bookingTypes.get(
+    { tenantId, id: input.bookingTypeId },
+    options,
+  );
+  if (bookingType === null) {
+    throw new BookingError("NOT_FOUND", "Booking type not found");
+  }
+
+  if (bookingType.archivedAt !== null) {
+    throw validationError("entity_archived", bookingType.id, ["bookingTypeId"]);
+  }
+
+  if (bookingType.bookingLimits !== undefined) {
+    assertBookingLimitsSupported(context, bookingType.bookingLimits);
+  }
+  assertAssignmentCount(bookingType.assignments.length);
+  const assignments = new Map(
+    bookingType.assignments.map((assignment, index) => [
+      assignment.resourceId,
+      { assignment, index },
+    ]),
+  );
+  if (assignments.size !== bookingType.assignments.length) {
+    throw validationError("invalid_assignment_count", bookingType.assignments.length, [
+      "assignments",
+    ]);
+  }
+
+  if (input.resourceId !== undefined && !assignments.has(input.resourceId)) {
+    throw validationError("resource_mismatch", input.resourceId, ["resourceId"]);
+  }
+
+  if (bookingType.assignmentStrategy === "round-robin") assertRoundRobinSupported(context);
+
+  const selectOne =
+    bookedResourceIds === undefined && bookingType.assignmentStrategy === "round-robin";
+  const pinned = selectOne ? input.resourceId : undefined;
+  const resourceIds = (
+    bookedResourceIds ?? (pinned === undefined ? [...assignments.keys()] : [pinned])
+  ).toSorted(compareText);
+  const resources: ResourceSchedule[] = [];
+  const schedules = new Map<string, Schedule>();
+  for (const resourceId of resourceIds) {
+    const entry = assignments.get(resourceId);
+    if (entry === undefined) {
+      throw validationError("resource_mismatch", resourceId, ["resourceId"]);
+    }
+
+    const resource = await readResource(context, tenantId, resourceId, options);
+    if (resource.archivedAt !== null) {
+      // Only an unpinned pool can substitute a different host, never a reschedule.
+      if (selectOne && pinned === undefined) continue;
+      throw validationError("entity_archived", resource.id, ["resourceId"]);
+    }
+
+    const resourceSchedule = await resolveResourceSchedule(
+      context,
+      tenantId,
+      resource,
+      entry.assignment,
+      entry.index,
+      schedules,
+      options,
+    );
+    resources.push(resourceSchedule);
+  }
+
+  if (resources.length === 0 && resourceIds.length > 0) {
+    throw validationError("entity_archived", resourceIds[0], ["resourceId"]);
+  }
+
+  return { bookingType, resources, selectOne, seats };
+}
+
+async function resolveResourceSchedule<Tx>(
+  context: ServiceContext<Tx, MetadataSchemas>,
+  tenantId: string,
+  resource: Resource,
+  assignment: Assignment,
+  index: number,
+  schedules: Map<string, Schedule>,
+  options?: OperationOptions<Tx>,
+): Promise<ResourceSchedule> {
+  const capacity = normalizeSeatCount(resource.capacity, "capacity");
+  assertCapacitySupported(context, "capacity", capacity);
+  const scheduleId = assignment.scheduleId ?? resource.defaultScheduleId;
+  const path = ["assignments", index, "scheduleId"];
+  if (scheduleId === null) {
+    throw validationError("schedule_required", scheduleId, path);
+  }
+
+  let schedule = schedules.get(scheduleId);
+  if (schedule === undefined) {
+    const stored = await context.adapter.read.schedules.get({ tenantId, id: scheduleId }, options);
+    if (stored === null) throw new BookingError("NOT_FOUND", "Schedule not found");
+    schedules.set(scheduleId, stored);
+    schedule = stored;
+  }
+
+  if (schedule.resourceId !== null && schedule.resourceId !== resource.id) {
+    throw validationError("schedule_resource_mismatch", scheduleId, path);
+  }
+
+  return {
+    resourceId: resource.id,
+    resourceVersion: resource.version,
+    schedule,
+    ...(capacity === 1 ? {} : { capacity }),
+  };
+}
+
+/** Record only resources admitted by the availability check; storage verifies them before writing. */
+export function bookingAdmission(
+  context: SlotContext,
+  resourceIds: readonly string[],
+  startsAt: string,
+) {
+  const admitted = new Set(resourceIds);
+  return {
+    bookingTypeVersion: context.bookingType.version,
+    noticeThrough: fromEpochMs(toEpochMs(startsAt) - context.bookingType.minNoticeMinutes * 60_000),
+    resources: context.resources
+      .filter(({ resourceId }) => admitted.has(resourceId))
+      .map(({ resourceId, resourceVersion, schedule }) => ({
+        resourceId,
+        resourceVersion,
+        scheduleId: schedule.id,
+        scheduleVersion: schedule.version,
+      })),
+  };
+}
+
+/** Whether storage would verify the same versions for both reads; see {@link bookingAdmission}. */
+export function sameAdmissionVersions(previous: SlotContext, current: SlotContext): boolean {
+  if (previous.bookingType.version !== current.bookingType.version) return false;
+  if (previous.resources.length !== current.resources.length) return false;
+
+  // Both lists are sorted by resource ID, so matching positions name the same resource.
+  return previous.resources.every((resource, index) => {
+    const other = current.resources[index]!;
+    return (
+      resource.resourceId === other.resourceId &&
+      resource.resourceVersion === other.resourceVersion &&
+      resource.schedule.id === other.schedule.id &&
+      resource.schedule.version === other.schedule.version
+    );
+  });
+}
+
+export function validateSlotRequest(
+  { bookingType, resources, selectOne, seats }: SlotContext,
+  blocked: Map<string, BlockedRange[]>,
+  startsAt: InstantInput,
+  now: string,
+  maxRangeDays: number,
+) {
+  let slot: Slot | undefined;
+  let rejection: Extract<ValidateBookingRequestResult, { valid: false }> | undefined;
+  const eligibleResourceIds: string[] = [];
+
+  // Every resource uses the same booking rules and start, but its own grid and conflicts.
+  for (const { resourceId, schedule, capacity = 1 } of resources) {
+    const result: ValidateBookingRequestResult =
+      seats > capacity
+        ? {
+            valid: false,
+            code: "SLOT_UNAVAILABLE",
+            details: { reason: "blocked_range_overlap", value: String(startsAt) },
+          }
+        : validateBookingRequest(
+            {
+              schedule,
+              bookingType,
+              resourceIds: [resourceId],
+              startsAt,
+              blocked: capacityBlockedRanges(blocked.get(resourceId) ?? [], capacity, seats),
+              externalBusy: [],
+              now,
+            },
+            { maxRangeDays },
+          );
+    if (!result.valid) {
+      if (!selectOne) return result;
+      if (rejection === undefined || result.code === "SLOT_UNAVAILABLE") rejection = result;
+      continue;
+    }
+    slot ??= result.slot;
+    eligibleResourceIds.push(resourceId);
+  }
+
+  if (slot !== undefined) {
+    return { valid: true as const, slot: { ...slot, resourceIds: eligibleResourceIds } };
+  }
+  if (rejection !== undefined) return rejection;
+  throw validationError("invalid_assignment_count", 0, ["assignments"]);
+}
+
+/** A list's candidate-start window or a single candidate, with optional self-exclusion. */
+export type SlotBlockingInput = (
+  | { range: { from: InstantInput; to: InstantInput }; startsAt?: never; maxPerResource?: number }
+  | { startsAt: InstantInput; range?: never; maxPerResource?: never }
+) & { excludeBookingId?: string };
+
+/** Reads authoritative stored bounds over the complete buffered window (ADR-0006). */
+export async function readSlotBlockedRanges<Tx>(
+  context: ServiceContext<Tx, MetadataSchemas>,
+  tenantId: string,
+  slotContext: SlotContext,
+  input: SlotBlockingInput,
+  options?: OperationOptions<Tx>,
+): Promise<Map<string, BlockedRange[]>> {
+  options = validateOperationOptions(context, options);
+  if (input.excludeBookingId !== undefined) {
+    assertIdentifier(input.excludeBookingId, ["excludeBookingId"]);
+  }
+
+  const range = getBufferedWindow(slotContext.bookingType, input);
+  const resourceIds = slotContext.resources
+    .filter(({ capacity = 1 }) => capacity >= slotContext.seats)
+    .map(({ resourceId }) => resourceId);
+  if (resourceIds.length === 0) return new Map();
+
+  // Only one allocation per resource can belong to the booking excluded after the read.
+  const budget = input.maxPerResource ?? MAX_BUSY_RANGES_PER_RESOURCE;
+  const maxPerResource = input.excludeBookingId === undefined ? budget : budget + 1;
+  const { blocked } = await context.adapter.read.bookings.findBlocking(
+    { tenantId, resourceIds, range, maxPerResource },
+    options,
+  );
+
+  // Preserve each resource's stored buffers and exclude only the booking being moved.
+  const byResource = new Map<string, BlockedRange[]>();
+  for (const range of blocked) {
+    if (range.bookingId === input.excludeBookingId) continue;
+
+    const resourceRanges = byResource.get(range.resourceId);
+    if (resourceRanges === undefined) {
+      byResource.set(range.resourceId, [range]);
+    } else {
+      resourceRanges.push(range);
+    }
+  }
+
+  return byResource;
+}
+
+function getBufferedWindow(bookingType: BookingType, input: SlotBlockingInput): IntervalMs {
+  let firstStartMs: number;
+  let lastStartMs: number;
+  if (input.range !== undefined) {
+    const range = parseField(input.range, ["range"], (value) =>
+      parseInterval({ startsAt: value.from, endsAt: value.to }),
+    );
+    firstStartMs = toEpochMs(range.startsAt);
+    lastStartMs = toEpochMs(range.endsAt);
+  } else {
+    firstStartMs = parseField(input.startsAt, ["startsAt"], toEpochMs);
+    lastStartMs = firstStartMs;
+  }
+
+  const startMs = firstStartMs - bookingType.bufferBeforeMinutes * 60_000;
+  const endMs =
+    lastStartMs + (bookingType.durationMinutes + bookingType.bufferAfterMinutes) * 60_000;
+
+  // Validate expanded bounds before adapter I/O, including UTC year overflow.
+  const startPath = input.range === undefined ? ["startsAt"] : ["range", "from"];
+  const endPath = input.range === undefined ? ["startsAt"] : ["range", "to"];
+  parseField(startMs, startPath, fromEpochMs);
+  parseField(endMs, endPath, fromEpochMs);
+
+  return { startMs, endMs };
+}

@@ -1,0 +1,33 @@
+{
+  "provenance": ["N4", "EC014"],
+  "input": {
+    "schedule": {
+      "timeZone": "America/Santiago",
+      "rules": [
+        {
+          "weekday": 6,
+          "start": "23:00",
+          "end": "24:00"
+        },
+        {
+          "weekday": 7,
+          "start": "00:00",
+          "end": "02:00"
+        }
+      ],
+      "overrides": []
+    },
+    "range": {
+      "from": "2026-09-06T02:00:00.000Z",
+      "to": "2026-09-06T06:00:00.000Z"
+    }
+  },
+  "expected": {
+    "intervals": [
+      {
+        "startsAt": "2026-09-06T03:00:00.000Z",
+        "endsAt": "2026-09-06T05:00:00.000Z"
+      }
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "makerkit-stack",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "prepare": "vp config --no-agent",
+    "build": "vp run -r build",
+    "check": "vp check && node tools/package-policy.mjs && node tools/ci-coverage.mjs && node tools/conventions.mjs",
+    "check:snippets": "node tools/check-readme-snippets.mjs",
+    "check:pack": "node tools/check-pack.mjs",
+    "test:tools": "node --test tools/test/check-readme-snippets.test.mjs tools/test/ci-coverage.test.mjs tools/test/workflow-yaml.test.mjs tools/test/distribution.test.mjs",
+    "test": "vp run -r test:unit",
+    "ready": "pnpm build && pnpm check && pnpm check:snippets && pnpm check-deps && pnpm test && pnpm test:tools && pnpm api-report --check && pnpm check:pack",
+    "api-report": "node tools/library-checks.mjs api-report",
+    "check-deps": "vpx libraries/booking/tools/check-deps/src/cli.ts && vpx libraries/forms/tools/check-deps/src/cli.ts",
+    "check-changeset": "node tools/library-checks.mjs changesets",
+    "test:db:clean": "vpx libraries/booking/packages/testing/src/clean.ts",
+    "test:consumer": "pnpm -r --filter makerkit-files --filter @makerkit/imports-workspace --filter makerkit-bulk-operations --filter @makerkit/limits-workspace run test:consumer",
+    "release:pack": "node tools/release-pack.mjs"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "catalog:",
+    "@arethetypeswrong/core": "catalog:",
+    "@babel/parser": "catalog:",
+    "@changesets/cli": "catalog:",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "publint": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:",
+    "yaml": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  },
+  "packageManager": "pnpm@12.29.0"
+}

@@ -1,0 +1,48 @@
+{
+  "provenance": ["N4", "P19"],
+  "notes": "Authored from the documented contract; UTC endpoints calculated independently of the engine.",
+  "operation": "generate",
+  "input": {
+    "schedule": {
+      "timeZone": "America/Santiago",
+      "rules": [],
+      "overrides": [
+        {
+          "date": "2026-09-05",
+          "intervals": [
+            {
+              "start": "23:00",
+              "end": "24:00"
+            }
+          ]
+        }
+      ]
+    },
+    "bookingType": {
+      "durationMinutes": 60,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "bookingWindow": {
+        "kind": "rolling",
+        "days": 62
+      }
+    },
+    "resourceIds": ["resource"],
+    "blocked": [],
+    "now": "2026-09-05T03:00:00.000Z",
+    "range": {
+      "from": "2026-09-05T03:00:00.000Z",
+      "to": "2026-09-06T04:00:00.000Z"
+    }
+  },
+  "expected": {
+    "slots": [
+      {
+        "startsAt": "2026-09-06T03:00:00.000Z",
+        "endsAt": "2026-09-06T04:00:00.000Z",
+        "resourceIds": ["resource"]
+      }
+    ]
+  }
+}

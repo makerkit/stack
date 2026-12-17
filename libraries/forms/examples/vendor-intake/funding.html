@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Northbank Funding Desk</title>
+    <link rel="stylesheet" href="/funding/style.css" />
+  </head>
+  <body>
+    <header class="masthead">
+      <a class="wordmark" href="/funding.html">Northbank <span>Professional development</span></a>
+      <label class="role"
+        >Demo role
+        <select id="actor">
+          <option value="staff-member">Applicant</option>
+          <option value="supervisor">Supervisor</option>
+          <option value="department">Department</option>
+          <option value="finance">Finance</option>
+        </select>
+      </label>
+    </header>
+    <main>
+      <div class="intro">
+        <h1>Funding Desk</h1>
+        <p>
+          Request funding for training, conferences, and other professional development. Follow the
+          decision through each stage.
+        </p>
+      </div>
+      <div id="navigation" class="navigation" aria-label="Funding views"></div>
+      <p id="notice" role="status" aria-live="polite"></p>
+      <section id="workspace" aria-label="Funding workspace"><p>Loading funding desk…</p></section>
+    </main>
+    <script type="module" src="/funding/main.ts"></script>
+  </body>
+</html>

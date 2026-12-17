@@ -1,0 +1,38 @@
+{
+  "name": "@makerkit/booking-core",
+  "version": "1.0.0",
+  "description": "Pure scheduling domain for @makerkit/booking",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/booking/packages/core#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/booking/packages/core"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@makerkit/stack-kit": "workspace:*",
+    "temporal-polyfill": "catalog:"
+  },
+  "devDependencies": {
+    "fast-check": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

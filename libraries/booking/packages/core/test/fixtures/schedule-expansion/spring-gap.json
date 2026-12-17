@@ -1,0 +1,50 @@
+{
+  "provenance": ["N1", "EC010", "EC011"],
+  "input": {
+    "schedule": {
+      "timeZone": "America/New_York",
+      "rules": [
+        {
+          "weekday": 7,
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "overrides": [
+        {
+          "date": "2026-03-08",
+          "intervals": [
+            {
+              "start": "02:30",
+              "end": "04:00"
+            },
+            {
+              "start": "02:10",
+              "end": "02:40"
+            },
+            {
+              "start": "02:00",
+              "end": "03:00"
+            },
+            {
+              "start": "02:30",
+              "end": "03:00"
+            }
+          ]
+        }
+      ]
+    },
+    "range": {
+      "from": "2026-03-08T05:00:00.000Z",
+      "to": "2026-03-09T04:00:00.000Z"
+    }
+  },
+  "expected": {
+    "intervals": [
+      {
+        "startsAt": "2026-03-08T07:10:00.000Z",
+        "endsAt": "2026-03-08T08:00:00.000Z"
+      }
+    ]
+  }
+}
