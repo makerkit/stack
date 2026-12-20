@@ -34,7 +34,7 @@ Mint the token when the form mounts, not when the page loads, so a long page doe
 
 ## Bursts
 
-Ask your limiter whether the form is over a per-minute threshold, but treat `"denied"` as a signal instead of a refusal. A burst then holds submissions for review instead of losing them. On Cloudflare, configure a binding with the same limit and a 60-second period:
+Ask your limiter whether the form is over a per-minute threshold, but treat `"denied"` as a signal instead of a refusal. A burst then holds submissions for review instead of losing them. On Cloudflare, configure a binding with the same limit and a 60-second period, `"30/60"` for the threshold below. This calls the limiter directly, not through the guard, so a missing binding logs no `degraded` event: it just never reports a burst.
 
 ```ts
 /** Whether this form is receiving more than `perMinute` submissions this minute. */

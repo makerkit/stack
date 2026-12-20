@@ -65,11 +65,12 @@ interface Admission<G> {
   readonly clientIp: string | null;
   /**
    * Looks up what is being written, such as a form, after the per-IP limit and before the body
-   * is read. `null` means unknown or closed, and gets the same refusal as everything else. The
+   * is read. `null` or `undefined` means unknown or closed, and gets the same refusal as
+   * everything else. The
    * target it finds feeds `origins`, the token's `expect` and `limits`, and comes back on the
    * result.
    */
-  readonly target?: () => G | null | Promise<G | null>;
+  readonly target?: () => G | null | undefined | Promise<G | null | undefined>;
   /** The sites allowed to write, as browsers send them: `https://example.com`. */
   readonly origins: FromTarget<ReadonlyArray<string>, G>;
 }
@@ -345,7 +346,8 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
       return flooding;
     }
     const target = a.target ? await a.target() : undefined;
-    if (target === null) {
+    // `undefined` too: Map.get, Array.find and ORM `findFirst` report a miss that way
+    if (a.target && (target === null || target === undefined)) {
       return refuse({ guard: "target", reason: "target_unavailable" }, REFUSED);
     }
     return { target, origins: resolve(a.origins, target) };

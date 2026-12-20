@@ -4,7 +4,7 @@ import { isRefusal, refusalResponse } from "../src/index.ts";
 import type { LimitRule, TokenClaims } from "../src/index.ts";
 import { TEST_CLAIMS, TEST_ORIGIN } from "../src/testing.ts";
 import { strippingObject } from "./schemas.ts";
-import { post, setup, trackedStream } from "./support.ts";
+import { post, responseBytes, setup, trackedStream } from "./support.ts";
 
 const OTHER_ORIGIN = "https://www.example.com";
 const submission = strippingObject(["token", "answer", "website"]);
@@ -276,6 +276,53 @@ describe("the target lookup", () => {
     );
 
     expect(isRefusal(result)).toBe(true);
+  });
+
+  it("treats a lookup that returns undefined as an unknown target", async () => {
+    const { guard, request, events } = setup();
+    const forms = new Map([[form.id, form]]);
+
+    const result = await guard.accept(request({ answer: "" }), {
+      clientIp: null,
+      target: () => forms.get("missing"),
+      origins: (f) => f.origins,
+      schema: submission,
+    });
+
+    expect(isRefusal(result)).toBe(true);
+    expect(events.at(-1)).toMatchObject({ guard: "target", reason: "target_unavailable" });
+  });
+
+  it("answers every 400 after the origin check with a byte-identical response", async () => {
+    const { guard, token, request } = setup();
+    const options = {
+      clientIp: null,
+      target: () => find("target_1"),
+      origins: (f: typeof form) => f.origins,
+      schema: submission,
+      token: {
+        from: (body: { token: string }) => body.token,
+        expect: (f: typeof form) => ({ tenant: f.tenantId, target: f.id, version: f.revision }),
+      },
+    };
+    const bodies = [
+      { token: "forged.token", answer: "", website: "" },
+      { token: await token({ version: "0" }), answer: "", website: "" },
+      { token: await token({ origin: OTHER_ORIGIN }), answer: "", website: "" },
+      { token: await token(), answer: 42, website: "" },
+      '{"token": ',
+    ];
+
+    const responses = [];
+    for (const body of bodies) {
+      const result = await guard.accept(request(body), options);
+      responses.push(await responseBytes(refusalResponse(result as never)));
+    }
+
+    expect(responses[0]?.status).toBe(400);
+    for (const response of responses) {
+      expect(response).toEqual(responses[0]);
+    }
   });
 
   it("lets issue compute the claims from the target", async () => {

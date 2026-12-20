@@ -12,7 +12,7 @@ One call, `guard.accept(request, …)`, runs every guard a public write needs, i
 6. a short-lived signed request token, bound to the target, a session and the page's origin
 7. exact rate limits, which refuse when the limiter is down
 
-It returns the parsed body and the verified token claims, or a refusal. Every refusal gets the same response, so a client can't tell which check failed or whether anything exists. Every guard log holds ids and reason codes only, never a body, an IP or a header value.
+It returns the parsed body and the verified token claims, or a refusal. Every refusal gets the same status and body, so a client can't tell which check failed. The one difference is the CORS grant: once a target is found, its refusals carry `Access-Control-Allow-Origin` for a listed site, which a browser needs to read them. Every guard log holds ids and reason codes only, never a body, an IP or a header value.
 
 The library stores nothing and uses only web platform APIs (Web Crypto, Streams, `Request`, `Response`), so it runs unchanged on Cloudflare Workers, Node, Deno, Bun and in browsers. It defines a rate-limit port and adapts Cloudflare Workers rate-limit bindings to it. It ships no limiter of its own.
 
@@ -138,7 +138,7 @@ interface Form {
 declare function findOpenForm(formId: string): Promise<Form | null>;
 ```
 
-The configuration route issues the token. `issue` applies the per-IP limit, looks the form up (`null` is refused like everything else), checks the page's origin against the form's sites, and returns a token bound to that origin, with CORS headers to send it under:
+The configuration route issues the token. `issue` applies the per-IP limit, looks the form up (`null` or `undefined` is refused like everything else), checks the page's origin against the form's sites, and returns a token bound to that origin, with CORS headers to send it under:
 
 ```ts
 import { isRefusal, refusalResponse } from "@makerkit/public-intake";
@@ -202,7 +202,7 @@ The [embedded forms recipe](docs/recipes/embedded-forms.md) adds the CORS prefli
 | Step         | Refuses                                                                                                                  | Status |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------ | ------ |
 | per-IP limit | a client IP over the `ingress` rule (fails open when the limiter is down)                                                | 429    |
-| target       | a `target` lookup that returns `null`                                                                                    | 400    |
+| target       | a `target` lookup that finds nothing                                                                                     | 400    |
 | origin       | an `Origin` not on the list; with no `Origin`, a `Referer` not on the list; neither, unless `requireOriginHeader: false` | 400    |
 | size         | a declared `Content-Length` over `bounds.maxBytes`, before reading; a streamed body over it, cancelling the stream       | 413    |
 | payload      | invalid UTF-8 or JSON, a payload outside the bounds, a schema rejection, unknown keys                                    | 400    |
@@ -210,7 +210,7 @@ The [embedded forms recipe](docs/recipes/embedded-forms.md) adds the CORS prefli
 | limits       | a key over its rule; a limiter that is down, unless the rule sets `failClosed: false`                                    | 429    |
 
 - **One response for every refusal.** `refusalResponse` always answers `{"error":"unavailable"}` with `Cache-Control: no-store`, adding `Retry-After` on a 429. Only the guard log records the reason. `REFUSED` is the same generic refusal, for your own checks.
-- **CORS headers ride on refusals.** Once the target's sites are known, `accept` and `issue` attach `corsHeaders` to every refusal, so the page can read the refusal and fetch a fresh token. Before that (the per-IP limit and an unknown target) a refusal grants no site, so it looks the same as a site that isn't listed.
+- **CORS headers ride on refusals.** Once the target's sites are known, `accept` and `issue` attach `corsHeaders` to every refusal, so the page can read the refusal and fetch a fresh token. Before that (the per-IP limit and an unknown target) a refusal grants no site. So the grant tells a client one thing: whether the origin it sent is listed for an open target. That is what CORS needs to reveal, and a client that guesses a listed site learns no more than the customer's own page already shows.
 - **Origin checks are hygiene, not authentication.** Any client outside a browser can send these headers. When `Origin` is present it decides alone, because browsers send it truthfully on cross-site requests. `Origin: null` and non-web origins such as `blob:` never match. The token is what binds a submission to the page that loaded the form.
 
 Each step is also a method of its own (`ingress`, `checkOrigin`, `readCapped`, `parse`, `verifyToken`, `consume`), for a route that needs a different order. Those return `Refusal | null` or `T | Refusal`, and you attach CORS headers yourself with the second argument of `refusalResponse`.
@@ -327,7 +327,7 @@ Start at the top: each recipe builds on the ones before it.
 
 - **Results are `T | Refusal`, not a `{ status }` union.** A refusal is deliberately opaque, so a `status` field naming the failed check would leak it. `isRefusal` tells them apart, including across two loaded copies of the package.
 - **`createIntakeGuard`, not `createPublicIntake`.** It returns a set of request guards, not a tenant-scoped service, so there is no `forTenant`.
-- **No storage and no `./postgres` entry.** Rate limiting is a port. Platform limiters such as Cloudflare's are built for it, and `@makerkit/limits` enforces quotas with a ledger row per admission, which is the wrong cost for throttling floods. So `createTestPublicIntake` scripts the limiter instead of running migrations on PGlite.
+- **No storage and no `./postgres` entry.** Rate limiting is a port, and platform limiters such as Cloudflare's do the counting. So `createTestPublicIntake` scripts the limiter instead of running migrations on PGlite.
 - **Seconds for `tokenTtlSeconds` and `windowSeconds`.** They match `Retry-After` and the period units of platform rate limiters.
 - **`iat` and `exp` are epoch milliseconds, not ISO strings.** They are compact claims inside a signed token, and the spam verdict compares milliseconds.
 - **The clock defaults to the host clock.** The library has no database to supply one.
