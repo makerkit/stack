@@ -161,34 +161,41 @@ interface LimitRule extends RateLimitRule {
   /** Refuse when the limiter is down. Defaults to `true`: these limits guard writes. */
   readonly failClosed?: boolean;
 }
-/**
- * The origins allowed to write to a target, or a lookup for them. The lookup runs after the
- * per-IP limit and before the body is read; `null` means the target is unknown or closed, and
- * gets the same refusal as everything else.
- */
-type AllowedOrigins = ReadonlyArray<string> | (() => ReadonlyArray<string> | null | Promise<ReadonlyArray<string> | null>);
-interface AcceptBase<T> {
-  /** The platform's client IP, such as `cf-connecting-ip`; `ingress` keys it with `ipKey`. */
+type LimitRules = ReadonlyArray<LimitRule>;
+/** A value given as is, or computed from the target the `target` lookup found. */
+type FromTarget<V, G> = V | ((target: G) => V);
+interface Admission<G> {
+  /** The platform's client IP, such as `cf-connecting-ip`; the per-IP limit keys it with `ipKey`. */
   readonly clientIp: string | null;
-  readonly origins: AllowedOrigins;
+  /**
+   * Looks up what is being written, such as a form, after the per-IP limit and before the body
+   * is read. `null` means unknown or closed, and gets the same refusal as everything else. The
+   * target it finds feeds `origins`, the token's `expect` and `limits`, and comes back on the
+   * result.
+   */
+  readonly target?: () => G | null | Promise<G | null>;
+  /** The sites allowed to write, as browsers send them: `https://example.com`. */
+  readonly origins: FromTarget<ReadonlyArray<string>, G>;
+}
+interface AcceptBase<T, G> extends Admission<G> {
   /** Refuse a request with neither `Origin` nor `Referer`. Defaults to `true`. */
   readonly requireOriginHeader?: boolean;
   readonly schema: StandardSchemaV1<unknown, T>;
   /** Merged over {@link DEFAULT_PAYLOAD_BOUNDS}; `maxBytes` also caps the streamed body. */
   readonly bounds?: Partial<PayloadBounds>;
 }
-type LimitRules = ReadonlyArray<LimitRule>;
-interface AcceptOptions<T> extends AcceptBase<T> {
+interface AcceptOptions<T, G = undefined> extends AcceptBase<T, G> {
   readonly limits?: (ctx: {
     readonly body: T;
+    readonly target: G;
   }) => LimitRules | Promise<LimitRules>;
 }
-interface AcceptWithTokenOptions<T, C extends TokenClaims> extends AcceptBase<T> {
+interface AcceptWithTokenOptions<T, C extends TokenClaims, G = undefined> extends AcceptBase<T, G> {
   readonly token: {
     /** Where the token is in the parsed body, such as `(body) => body.token`. */
     readonly from: (body: T) => unknown;
     /** Claims the token must carry, from your database: never from the request. */
-    readonly expect: Partial<Omit<C, "origin" | "iat" | "exp">>;
+    readonly expect: FromTarget<Partial<Omit<C, "origin" | "iat" | "exp">>, G>;
     /**
      * Require the token's `origin` to be the request's. Defaults to `true`; turn it off only for
      * clients that send no `Origin` or `Referer`, such as a native app.
@@ -198,42 +205,45 @@ interface AcceptWithTokenOptions<T, C extends TokenClaims> extends AcceptBase<T>
   readonly limits?: (ctx: {
     readonly body: T;
     readonly claims: C;
+    readonly target: G;
   }) => LimitRules | Promise<LimitRules>;
 }
-interface Accepted<T> {
+interface Accepted<T, G = undefined> {
   readonly body: T;
+  /** What the `target` lookup found; `undefined` without one. */
+  readonly target: G;
   /** CORS headers for the request's origin: send them with your response. */
   readonly headers: Headers;
 }
-interface AcceptedWithToken<T, C extends TokenClaims> extends Accepted<T> {
+interface AcceptedWithToken<T, C extends TokenClaims, G = undefined> extends Accepted<T, G> {
   readonly claims: C;
 }
 /** The claims `issue` mints: the request supplies `origin`, and `session` defaults to a UUID. */
 type IssueClaims<C extends TokenClaims> = Omit<MintClaims<C>, "origin">;
-interface IssueOptions<C extends TokenClaims> {
-  readonly clientIp: string | null;
-  readonly origins: AllowedOrigins;
-  readonly claims: IssueClaims<C>;
+interface IssueOptions<C extends TokenClaims, G = undefined> extends Admission<G> {
+  readonly claims: FromTarget<IssueClaims<C>, G>;
 }
-interface Issued<C extends TokenClaims> {
+interface Issued<C extends TokenClaims, G = undefined> {
   readonly token: string;
   readonly claims: C;
+  readonly target: G;
   /** CORS headers and `cache-control: no-store`: send them with the token. */
   readonly headers: Headers;
 }
 interface IntakeGuard {
   /**
-   * Every guard a public write needs, in order: the per-IP limit, the target's origins, the
-   * streamed size cap, payload bounds and schema, the request token, then exact limits. Returns
-   * the parsed body, or a refusal that already carries the CORS headers once they are known.
+   * Every guard a public write needs, in order: the per-IP limit, the target lookup, the
+   * target's origins, the streamed size cap, payload bounds and schema, the request token, then
+   * exact limits. Returns the parsed body, or a refusal that carries the CORS headers once the
+   * origins are known.
    */
-  accept<T, C extends TokenClaims = TokenClaims>(req: Request, o: AcceptWithTokenOptions<T, C>): Promise<AcceptedWithToken<T, C> | Refusal>;
-  accept<T>(req: Request, o: AcceptOptions<T>): Promise<Accepted<T> | Refusal>;
+  accept<T, C extends TokenClaims = TokenClaims, G = undefined>(req: Request, o: AcceptWithTokenOptions<T, C, G>): Promise<AcceptedWithToken<T, C, G> | Refusal>;
+  accept<T, G = undefined>(req: Request, o: AcceptOptions<T, G>): Promise<Accepted<T, G> | Refusal>;
   /**
    * A token for the page asking, typically from a form's configuration route: the per-IP limit,
-   * the target's origins, then a token bound to the request's origin.
+   * the target lookup, the target's origins, then a token bound to the request's origin.
    */
-  issue<C extends TokenClaims = TokenClaims>(req: Request, o: IssueOptions<C>): Promise<Issued<C> | Refusal>;
+  issue<C extends TokenClaims = TokenClaims, G = undefined>(req: Request, o: IssueOptions<C, G>): Promise<Issued<C, G> | Refusal>;
   /** `spamVerdict`, timed by the guard's clock from the token's issue time. */
   spamVerdict(claims: TokenClaims, s: {
     readonly honeypot: boolean;
@@ -342,5 +352,5 @@ export declare function workersRateLimiter(bindings: Readonly<Record<`${number}/
  * matched.
  */
 export declare function requestOrigin(req: Request): string | null;
-export type { AcceptOptions, AcceptWithTokenOptions, Accepted, AcceptedWithToken, AllowedOrigins, GuardDegradedEvent, GuardEvent, GuardName, GuardReason, GuardRefusedEvent, IntakeGuard, IntakeGuardOptions, IssueClaims, IssueOptions, Issued, LimitRule, MintClaims, PayloadBounds, PreflightOptions, PublicIntakeErrorCode, RateLimitDecision, RateLimitPort, RateLimitRule, Refusal, RefusalKind, SpamSignals, SpamVerdict, TokenClaims, VerifiedId, WorkersRateLimitBinding };
+export type { AcceptOptions, AcceptWithTokenOptions, Accepted, AcceptedWithToken, FromTarget, GuardDegradedEvent, GuardEvent, GuardName, GuardReason, GuardRefusedEvent, IntakeGuard, IntakeGuardOptions, IssueClaims, IssueOptions, Issued, LimitRule, MintClaims, PayloadBounds, PreflightOptions, PublicIntakeErrorCode, RateLimitDecision, RateLimitPort, RateLimitRule, Refusal, RefusalKind, SpamSignals, SpamVerdict, TokenClaims, VerifiedId, WorkersRateLimitBinding };
 ```

@@ -72,7 +72,8 @@ async function refuseEverything() {
   await record(() =>
     guard.accept(post(JSON.stringify({ text: m.body }), headers), {
       clientIp: m.ip,
-      origins: async () => null,
+      target: async () => null,
+      origins: ["https://founder.example"],
       schema: answer,
     }),
   );

@@ -6,7 +6,7 @@ export type {
   AcceptedWithToken,
   AcceptOptions,
   AcceptWithTokenOptions,
-  AllowedOrigins,
+  FromTarget,
   IntakeGuard,
   IntakeGuardOptions,
   Issued,

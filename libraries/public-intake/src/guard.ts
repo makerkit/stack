@@ -55,19 +55,26 @@ export interface LimitRule extends RateLimitRule {
   readonly failClosed?: boolean;
 }
 
-/**
- * The origins allowed to write to a target, or a lookup for them. The lookup runs after the
- * per-IP limit and before the body is read; `null` means the target is unknown or closed, and
- * gets the same refusal as everything else.
- */
-export type AllowedOrigins =
-  | ReadonlyArray<string>
-  | (() => ReadonlyArray<string> | null | Promise<ReadonlyArray<string> | null>);
+type LimitRules = ReadonlyArray<LimitRule>;
 
-interface AcceptBase<T> {
-  /** The platform's client IP, such as `cf-connecting-ip`; `ingress` keys it with `ipKey`. */
+/** A value given as is, or computed from the target the `target` lookup found. */
+export type FromTarget<V, G> = V | ((target: G) => V);
+
+interface Admission<G> {
+  /** The platform's client IP, such as `cf-connecting-ip`; the per-IP limit keys it with `ipKey`. */
   readonly clientIp: string | null;
-  readonly origins: AllowedOrigins;
+  /**
+   * Looks up what is being written, such as a form, after the per-IP limit and before the body
+   * is read. `null` means unknown or closed, and gets the same refusal as everything else. The
+   * target it finds feeds `origins`, the token's `expect` and `limits`, and comes back on the
+   * result.
+   */
+  readonly target?: () => G | null | Promise<G | null>;
+  /** The sites allowed to write, as browsers send them: `https://example.com`. */
+  readonly origins: FromTarget<ReadonlyArray<string>, G>;
+}
+
+interface AcceptBase<T, G> extends Admission<G> {
   /** Refuse a request with neither `Origin` nor `Referer`. Defaults to `true`. */
   readonly requireOriginHeader?: boolean;
   readonly schema: StandardSchemaV1<unknown, T>;
@@ -75,18 +82,22 @@ interface AcceptBase<T> {
   readonly bounds?: Partial<PayloadBounds>;
 }
 
-type LimitRules = ReadonlyArray<LimitRule>;
-
-export interface AcceptOptions<T> extends AcceptBase<T> {
-  readonly limits?: (ctx: { readonly body: T }) => LimitRules | Promise<LimitRules>;
+export interface AcceptOptions<T, G = undefined> extends AcceptBase<T, G> {
+  readonly limits?: (ctx: {
+    readonly body: T;
+    readonly target: G;
+  }) => LimitRules | Promise<LimitRules>;
 }
 
-export interface AcceptWithTokenOptions<T, C extends TokenClaims> extends AcceptBase<T> {
+export interface AcceptWithTokenOptions<T, C extends TokenClaims, G = undefined> extends AcceptBase<
+  T,
+  G
+> {
   readonly token: {
     /** Where the token is in the parsed body, such as `(body) => body.token`. */
     readonly from: (body: T) => unknown;
     /** Claims the token must carry, from your database: never from the request. */
-    readonly expect: Partial<Omit<C, "origin" | "iat" | "exp">>;
+    readonly expect: FromTarget<Partial<Omit<C, "origin" | "iat" | "exp">>, G>;
     /**
      * Require the token's `origin` to be the request's. Defaults to `true`; turn it off only for
      * clients that send no `Origin` or `Referer`, such as a native app.
@@ -96,54 +107,57 @@ export interface AcceptWithTokenOptions<T, C extends TokenClaims> extends Accept
   readonly limits?: (ctx: {
     readonly body: T;
     readonly claims: C;
+    readonly target: G;
   }) => LimitRules | Promise<LimitRules>;
 }
 
-export interface Accepted<T> {
+export interface Accepted<T, G = undefined> {
   readonly body: T;
+  /** What the `target` lookup found; `undefined` without one. */
+  readonly target: G;
   /** CORS headers for the request's origin: send them with your response. */
   readonly headers: Headers;
 }
 
-export interface AcceptedWithToken<T, C extends TokenClaims> extends Accepted<T> {
+export interface AcceptedWithToken<T, C extends TokenClaims, G = undefined> extends Accepted<T, G> {
   readonly claims: C;
 }
 
 /** The claims `issue` mints: the request supplies `origin`, and `session` defaults to a UUID. */
 export type IssueClaims<C extends TokenClaims> = Omit<MintClaims<C>, "origin">;
 
-export interface IssueOptions<C extends TokenClaims> {
-  readonly clientIp: string | null;
-  readonly origins: AllowedOrigins;
-  readonly claims: IssueClaims<C>;
+export interface IssueOptions<C extends TokenClaims, G = undefined> extends Admission<G> {
+  readonly claims: FromTarget<IssueClaims<C>, G>;
 }
 
-export interface Issued<C extends TokenClaims> {
+export interface Issued<C extends TokenClaims, G = undefined> {
   readonly token: string;
   readonly claims: C;
+  readonly target: G;
   /** CORS headers and `cache-control: no-store`: send them with the token. */
   readonly headers: Headers;
 }
 
 export interface IntakeGuard {
   /**
-   * Every guard a public write needs, in order: the per-IP limit, the target's origins, the
-   * streamed size cap, payload bounds and schema, the request token, then exact limits. Returns
-   * the parsed body, or a refusal that already carries the CORS headers once they are known.
+   * Every guard a public write needs, in order: the per-IP limit, the target lookup, the
+   * target's origins, the streamed size cap, payload bounds and schema, the request token, then
+   * exact limits. Returns the parsed body, or a refusal that carries the CORS headers once the
+   * origins are known.
    */
-  accept<T, C extends TokenClaims = TokenClaims>(
+  accept<T, C extends TokenClaims = TokenClaims, G = undefined>(
     req: Request,
-    o: AcceptWithTokenOptions<T, C>,
-  ): Promise<AcceptedWithToken<T, C> | Refusal>;
-  accept<T>(req: Request, o: AcceptOptions<T>): Promise<Accepted<T> | Refusal>;
+    o: AcceptWithTokenOptions<T, C, G>,
+  ): Promise<AcceptedWithToken<T, C, G> | Refusal>;
+  accept<T, G = undefined>(req: Request, o: AcceptOptions<T, G>): Promise<Accepted<T, G> | Refusal>;
   /**
    * A token for the page asking, typically from a form's configuration route: the per-IP limit,
-   * the target's origins, then a token bound to the request's origin.
+   * the target lookup, the target's origins, then a token bound to the request's origin.
    */
-  issue<C extends TokenClaims = TokenClaims>(
+  issue<C extends TokenClaims = TokenClaims, G = undefined>(
     req: Request,
-    o: IssueOptions<C>,
-  ): Promise<Issued<C> | Refusal>;
+    o: IssueOptions<C, G>,
+  ): Promise<Issued<C, G> | Refusal>;
   /** `spamVerdict`, timed by the guard's clock from the token's issue time. */
   spamVerdict(
     claims: TokenClaims,
@@ -321,33 +335,37 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
     );
   }
 
-  /** The per-IP limit, then the target's origins: shared by `accept` and `issue`. */
+  /** The per-IP limit, then the target lookup and its origins: shared by `accept` and `issue`. */
   async function admit(
     req: Request,
-    clientIp: string | null,
-    origins: AllowedOrigins,
-  ): Promise<ReadonlyArray<string> | Refusal> {
-    const flooding = await ingress(req, ipKey(clientIp));
+    a: Admission<unknown>,
+  ): Promise<{ target: unknown; origins: ReadonlyArray<string> } | Refusal> {
+    const flooding = await ingress(req, ipKey(a.clientIp));
     if (flooding) {
       return flooding;
     }
-    const allowed = typeof origins === "function" ? await origins() : origins;
-    return allowed ?? refuse({ guard: "target", reason: "target_unavailable" }, REFUSED);
+    const target = a.target ? await a.target() : undefined;
+    if (target === null) {
+      return refuse({ guard: "target", reason: "target_unavailable" }, REFUSED);
+    }
+    return { target, origins: resolve(a.origins, target) };
   }
 
   async function accept(
     req: Request,
-    a: AcceptOptions<unknown> & Partial<AcceptWithTokenOptions<unknown, TokenClaims>>,
-  ): Promise<(Accepted<unknown> & { claims?: TokenClaims }) | Refusal> {
-    const allowed = await admit(req, a.clientIp, a.origins);
-    if (isRefusal(allowed)) {
-      return allowed;
+    a: AcceptOptions<unknown, unknown> &
+      Partial<AcceptWithTokenOptions<unknown, TokenClaims, unknown>>,
+  ): Promise<(Accepted<unknown, unknown> & { claims?: TokenClaims }) | Refusal> {
+    const admitted = await admit(req, a);
+    if (isRefusal(admitted)) {
+      return admitted;
     }
-    const headers = corsHeaders(req, allowed);
-    // from here on the origin is known, so the browser may read the refusal
+    const { target, origins } = admitted;
+    const headers = corsHeaders(req, origins);
+    // from here on the origins are known, so the browser may read the refusal
     const fail = (refusal: Refusal) => withHeaders(refusal, new Headers(headers));
 
-    const elsewhere = checkOrigin(req, allowed, a.requireOriginHeader ?? true);
+    const elsewhere = checkOrigin(req, origins, a.requireOriginHeader ?? true);
     if (elsewhere) {
       return fail(elsewhere);
     }
@@ -363,7 +381,7 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
 
     let claims: TokenClaims | undefined;
     if (a.token) {
-      const expect: Record<string, unknown> = { ...a.token.expect };
+      const expect: Record<string, unknown> = { ...resolve(a.token.expect, target) };
       if (a.token.bindOrigin ?? true) {
         const origin = requestOrigin(req);
         if (origin === null) {
@@ -379,7 +397,9 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
       claims = verified;
     }
 
-    const rules = a.limits ? await a.limits({ body, ...(claims ? { claims } : {}) } as never) : [];
+    const rules = a.limits
+      ? await a.limits({ body, target, ...(claims ? { claims } : {}) } as never)
+      : [];
     for (const rule of rules) {
       const limited = await limit({
         guard: "rate_limit",
@@ -391,24 +411,25 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
         return fail(limited);
       }
     }
-    return claims ? { body, claims, headers } : { body, headers };
+    return claims ? { body, target, claims, headers } : { body, target, headers };
   }
 
   return {
     accept: accept as IntakeGuard["accept"],
 
-    async issue<C extends TokenClaims>(
+    async issue<C extends TokenClaims, G>(
       req: Request,
-      i: IssueOptions<C>,
-    ): Promise<Issued<C> | Refusal> {
-      const allowed = await admit(req, i.clientIp, i.origins);
-      if (isRefusal(allowed)) {
-        return allowed;
+      i: IssueOptions<C, G>,
+    ): Promise<Issued<C, G> | Refusal> {
+      const admitted = await admit(req, i as Admission<unknown>);
+      if (isRefusal(admitted)) {
+        return admitted;
       }
-      const headers = corsHeaders(req, allowed);
+      const target = admitted.target as G;
+      const headers = corsHeaders(req, admitted.origins);
       headers.set("cache-control", "no-store");
       const fail = (refusal: Refusal) => withHeaders(refusal, new Headers(headers));
-      const elsewhere = checkOrigin(req, allowed, true);
+      const elsewhere = checkOrigin(req, admitted.origins, true);
       if (elsewhere) {
         return fail(elsewhere);
       }
@@ -417,8 +438,9 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
         // checkOrigin matched a header, so this is unreachable; refuse rather than assume
         return fail(refuse({ guard: "origin", reason: "origin_missing" }, REFUSED));
       }
-      const minted = await tokens.mint({ ...i.claims, origin } as MintClaims<C>);
-      return { token: minted.token, claims: minted.claims as C, headers };
+      const claims = resolve(i.claims, target);
+      const minted = await tokens.mint({ ...claims, origin } as MintClaims<C>);
+      return { token: minted.token, claims: minted.claims as C, target, headers };
     },
 
     spamVerdict(claims, s) {
@@ -446,6 +468,10 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
       });
     },
   };
+}
+
+function resolve<V, G>(value: FromTarget<V, G>, target: G): V {
+  return typeof value === "function" ? (value as (target: G) => V)(target) : value;
 }
 
 function assertRule(rule: RateLimitRule): void {

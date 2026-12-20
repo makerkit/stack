@@ -36,19 +36,20 @@ describe("accept", () => {
     expect(result.headers.get("vary")).toBe("Origin");
   });
 
-  it("runs the per-IP limit before the origins lookup, and the lookup before reading the body", async () => {
+  it("runs the per-IP limit before the target lookup, and the lookup before reading the body", async () => {
     const { guard, limiterReturns } = setup();
     const { stream, state } = trackedStream([new TextEncoder().encode("{}")]);
     const calls: Array<string> = [];
-    const origins = () => {
+    const target = () => {
       calls.push(`lookup, body pulled ${state.pulled}`);
-      return [TEST_ORIGIN];
+      return { origins: [TEST_ORIGIN] };
     };
 
     limiterReturns("denied");
     const flooded = await guard.accept(post(stream, { origin: TEST_ORIGIN }), {
       clientIp: "203.0.113.7",
-      origins,
+      target,
+      origins: (form) => form.origins,
       schema: submission,
     });
     expect(isRefusal(flooded) && flooded.kind).toBe("rate_limited");
@@ -57,7 +58,8 @@ describe("accept", () => {
     limiterReturns("allowed");
     await guard.accept(post(stream, { origin: TEST_ORIGIN }), {
       clientIp: "203.0.113.7",
-      origins,
+      target,
+      origins: (form) => form.origins,
       schema: submission,
     });
     expect(calls).toEqual(["lookup, body pulled 0"]);
@@ -69,7 +71,8 @@ describe("accept", () => {
 
     const result = await guard.accept(req, {
       clientIp: null,
-      origins: async () => null,
+      target: async () => null,
+      origins: [TEST_ORIGIN],
       schema: submission,
     });
 
@@ -225,6 +228,72 @@ describe("accept", () => {
   });
 });
 
+describe("the target lookup", () => {
+  const form = {
+    id: "target_1",
+    tenantId: "tenant_1",
+    revision: "1",
+    origins: [TEST_ORIGIN],
+  };
+  const find = async (id: string) => (id === form.id ? form : null);
+
+  it("feeds origins, the token's expectations and limits, and comes back on the result", async () => {
+    const { guard, token, request } = setup();
+    const keys: Array<string> = [];
+
+    const result = await guard.accept(request({ token: await token(), answer: "", website: "" }), {
+      clientIp: null,
+      target: () => find("target_1"),
+      origins: (f) => f.origins,
+      schema: submission,
+      token: {
+        from: (body) => body.token,
+        expect: (f) => ({ tenant: f.tenantId, target: f.id, version: f.revision }),
+      },
+      limits: ({ target, claims }) => {
+        keys.push(`${target.id}/${claims.session}`);
+        return [];
+      },
+    });
+
+    if (isRefusal(result)) throw new Error("expected acceptance");
+    expect(result.target).toBe(form);
+    expect(keys).toEqual([`target_1/${TEST_CLAIMS.session}`]);
+  });
+
+  it("refuses a token for a revision the target no longer has", async () => {
+    const { guard, token, request } = setup();
+
+    const result = await guard.accept(
+      request({ token: await token({ version: "0" }), answer: "", website: "" }),
+      {
+        clientIp: null,
+        target: () => find("target_1"),
+        origins: (f) => f.origins,
+        schema: submission,
+        token: { from: (body) => body.token, expect: (f) => ({ version: f.revision }) },
+      },
+    );
+
+    expect(isRefusal(result)).toBe(true);
+  });
+
+  it("lets issue compute the claims from the target", async () => {
+    const { guard, request } = setup();
+
+    const issued = await guard.issue(request(undefined, { method: "GET" }), {
+      clientIp: null,
+      target: () => find("target_1"),
+      origins: (f) => f.origins,
+      claims: (f) => ({ tenant: f.tenantId, target: f.id, version: f.revision }),
+    });
+
+    if (isRefusal(issued)) throw new Error("expected a token");
+    expect(issued.target).toBe(form);
+    expect(issued.claims).toMatchObject({ tenant: "tenant_1", target: "target_1", version: "1" });
+  });
+});
+
 describe("issue", () => {
   it("mints a token bound to the request's origin, with a fresh session and no-store headers", async () => {
     const { guard, request } = setup();
@@ -232,7 +301,7 @@ describe("issue", () => {
 
     const issued = await guard.issue(req, {
       clientIp: "203.0.113.7",
-      origins: async () => [TEST_ORIGIN, OTHER_ORIGIN],
+      origins: [TEST_ORIGIN, OTHER_ORIGIN],
       claims: { tenant: "tenant_1", target: "target_1", version: "1" },
     });
 
@@ -251,7 +320,12 @@ describe("issue", () => {
     const get = (origin: string | null) => request(undefined, { method: "GET", origin });
 
     const results = [
-      await guard.issue(get(TEST_ORIGIN), { clientIp: null, origins: () => null, claims }),
+      await guard.issue(get(TEST_ORIGIN), {
+        clientIp: null,
+        target: () => null,
+        origins: [TEST_ORIGIN],
+        claims,
+      }),
       await guard.issue(get("https://evil.example"), {
         clientIp: null,
         origins: [TEST_ORIGIN],
