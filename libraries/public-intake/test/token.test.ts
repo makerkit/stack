@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  REFUSED,
   createIntakeGuard,
   isPublicIntakeError,
   isRefusal,
@@ -98,6 +99,8 @@ describe("request tokens", () => {
     clock.set(START.getTime() + 3_600_000);
     refusals.push(await guard.verifyToken(token, expected));
 
+    // an application's own refusal (an unknown target, say) is the same object
+    refusals.push(REFUSED);
     const first = refusals[0];
     for (const refusal of refusals) {
       expect(isRefusal(refusal)).toBe(true);

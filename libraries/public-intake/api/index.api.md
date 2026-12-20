@@ -63,6 +63,12 @@ interface Refusal {
   /** Set only on `rate_limited`: seconds until the window resets. */
   readonly retryAfterSeconds?: number;
 }
+/**
+ * The generic 400 refusal every guard returns for a bad origin, payload or token. Return it
+ * yourself for an application refusal, such as an unknown or closed form, so the response
+ * can't tell a prober which check failed or whether the target exists.
+ */
+export declare const REFUSED: Refusal;
 export declare function isRefusal(value: unknown): value is Refusal;
 /** One generic body for every refusal: it never says what failed or exists. */
 export declare const REFUSAL_BODY = "{\"error\":\"unavailable\"}";

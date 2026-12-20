@@ -9,7 +9,7 @@ export type {
   RateLimitRule,
 } from "./guard.ts";
 
-export { isRefusal, refusalResponse, REFUSAL_BODY } from "./refusal.ts";
+export { isRefusal, REFUSAL_BODY, REFUSED, refusalResponse } from "./refusal.ts";
 export type { Refusal, RefusalKind } from "./refusal.ts";
 
 export type {

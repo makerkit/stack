@@ -21,6 +21,11 @@ export const TOO_LARGE: Refusal = Object.freeze({
   kind: "too_large",
 });
 
+/**
+ * The generic 400 refusal every guard returns for a bad origin, payload or token. Return it
+ * yourself for an application refusal, such as an unknown or closed form, so the response
+ * can't tell a prober which check failed or whether the target exists.
+ */
 export const REFUSED: Refusal = Object.freeze({
   [REFUSAL]: true as const,
   kind: "refused",
