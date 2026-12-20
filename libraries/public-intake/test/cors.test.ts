@@ -14,6 +14,7 @@ describe("corsHeaders", () => {
     const headers = corsHeaders(from("https://example.com"), ["https://Example.com/pricing"]);
 
     expect(headers.get("access-control-allow-origin")).toBe("https://example.com");
+    expect(headers.get("access-control-expose-headers")).toBe("Retry-After");
     expect(headers.get("vary")).toBe("Origin");
   });
 
@@ -94,6 +95,13 @@ describe("refusal headers", () => {
     expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("retry-after")).toBe("30");
+  });
+
+  it("varies every refusal on Origin, keeping any vary the caller adds", () => {
+    expect(refusalResponse(REFUSED).headers.get("vary")).toBe("Origin");
+    expect(refusalResponse(REFUSED, { vary: "Accept-Encoding, origin" }).headers.get("vary")).toBe(
+      "Origin, Accept-Encoding",
+    );
   });
 
   it("leaves the shared REFUSED untouched", () => {

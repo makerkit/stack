@@ -97,8 +97,12 @@ export interface AcceptWithTokenOptions<T, C extends TokenClaims, G = undefined>
   readonly token: {
     /** Where the token is in the parsed body, such as `(body) => body.token`. */
     readonly from: (body: T) => unknown;
-    /** Claims the token must carry, from your database: never from the request. */
-    readonly expect: FromTarget<Partial<Omit<C, "origin" | "iat" | "exp">>, G>;
+    /**
+     * Claims the token must carry, from your database: never from the request. `tenant`,
+     * `target` and `version` are required, so a token can't move between targets; the origin
+     * is bound separately.
+     */
+    readonly expect: FromTarget<TokenExpectation<C>, G>;
     /**
      * Require the token's `origin` to be the request's. Defaults to `true`; turn it off only for
      * clients that send no `Origin` or `Referer`, such as a native app.
@@ -111,6 +115,10 @@ export interface AcceptWithTokenOptions<T, C extends TokenClaims, G = undefined>
     readonly target: G;
   }) => LimitRules | Promise<LimitRules>;
 }
+
+/** What `accept` checks a token against: the three ids always, any custom claim optionally. */
+export type TokenExpectation<C extends TokenClaims> = Pick<C, "tenant" | "target" | "version"> &
+  Partial<Omit<C, "tenant" | "target" | "version" | "origin" | "iat" | "exp">>;
 
 export interface Accepted<T, G = undefined> {
   readonly body: T;
@@ -197,8 +205,8 @@ export interface IntakeGuard {
 
 /**
  * Guards for anonymous, cross-site public writes. `accept` runs them all in order:
- * ingress → origin → readCapped → parse → verifyToken → consume; each is also a method of its
- * own. Every refusal is generic to the client and logged once at `warn` with ids only.
+ * ingress → target lookup → origin → readCapped → parse → verifyToken → consume; each but the
+ * lookup is also a method of its own. Every refusal is generic to the client and logged once at `warn` with ids only.
  */
 export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
   const clock = o.clock ?? systemClock;
@@ -358,6 +366,11 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
     a: AcceptOptions<unknown, unknown> &
       Partial<AcceptWithTokenOptions<unknown, TokenClaims, unknown>>,
   ): Promise<(Accepted<unknown, unknown> & { claims?: TokenClaims }) | Refusal> {
+    assertTargetFunctions(a, { origins: a.origins, "token.expect": a.token?.expect });
+    // a spread `{ ...options, token: undefined }` must not silently drop the token check
+    if ("token" in a && (typeof a.token !== "object" || a.token === null)) {
+      throw invalidInput("token", "not_an_object");
+    }
     const admitted = await admit(req, a);
     if (isRefusal(admitted)) {
       return admitted;
@@ -371,7 +384,7 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
     if (elsewhere) {
       return fail(elsewhere);
     }
-    const bounds: PayloadBounds = { ...DEFAULT_PAYLOAD_BOUNDS, ...a.bounds };
+    const bounds = mergeBounds(a.bounds);
     const raw = await readCapped(req, bounds.maxBytes);
     if (isRefusal(raw)) {
       return fail(raw);
@@ -383,7 +396,7 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
 
     let claims: TokenClaims | undefined;
     if (a.token) {
-      const expect: Record<string, unknown> = { ...resolve(a.token.expect, target) };
+      const expect = expectation(resolve(a.token.expect, target));
       if (a.token.bindOrigin ?? true) {
         const origin = requestOrigin(req);
         if (origin === null) {
@@ -423,6 +436,7 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
       req: Request,
       i: IssueOptions<C, G>,
     ): Promise<Issued<C, G> | Refusal> {
+      assertTargetFunctions(i as Admission<unknown>, { origins: i.origins, claims: i.claims });
       const admitted = await admit(req, i as Admission<unknown>);
       if (isRefusal(admitted)) {
         return admitted;
@@ -470,6 +484,51 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
       });
     },
   };
+}
+
+/**
+ * A function option reads the `target` lookup's result; without a lookup it would receive
+ * `undefined` and fail on every request, so refuse the wiring up front.
+ */
+function assertTargetFunctions(a: Admission<unknown>, options: Record<string, unknown>): void {
+  if (a.target !== undefined) {
+    return;
+  }
+  for (const [path, value] of Object.entries(options)) {
+    if (typeof value === "function") {
+      throw invalidInput(path, "function_without_target");
+    }
+  }
+}
+
+/** The token's expected claims; tenant, target and version must be given, as strings. */
+function expectation(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null) {
+    throw invalidInput("token.expect", "not_an_object");
+  }
+  const expect: Record<string, unknown> = { ...value };
+  for (const key of ["tenant", "target", "version"] as const) {
+    if (typeof expect[key] !== "string") {
+      throw invalidInput(`token.expect.${key}`, "not_string");
+    }
+  }
+  return expect;
+}
+
+/** `bounds` over the defaults; an `undefined` entry keeps the default instead of disabling it. */
+function mergeBounds(partial: Partial<PayloadBounds> | undefined): PayloadBounds {
+  const merged: Record<string, number> = { ...DEFAULT_PAYLOAD_BOUNDS };
+  for (const [key, value] of Object.entries(partial ?? {})) {
+    if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  for (const [key, value] of Object.entries(merged)) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw invalidInput(`bounds.${key}`, "not_non_negative_integer");
+    }
+  }
+  return merged as unknown as PayloadBounds;
 }
 
 function resolve<V, G>(value: FromTarget<V, G>, target: G): V {

@@ -98,7 +98,9 @@ export declare const REFUSAL_BODY = "{\"error\":\"unavailable\"}";
 type HeadersInput = ConstructorParameters<typeof Headers>[0];
 /**
  * The response for any refusal. The refusal's own `headers`, then `cors`, are applied first,
- * so they can never replace the content type, caching or `Retry-After`.
+ * so they can never replace the content type, caching or `Retry-After`. Every refusal varies on
+ * `Origin`, whether or not it carries a CORS grant: a header present on some refusals and not
+ * others would tell a prober which targets exist.
  */
 export declare function refusalResponse(r: Refusal, cors?: HeadersInput): Response;
 /**
@@ -195,8 +197,12 @@ interface AcceptWithTokenOptions<T, C extends TokenClaims, G = undefined> extend
   readonly token: {
     /** Where the token is in the parsed body, such as `(body) => body.token`. */
     readonly from: (body: T) => unknown;
-    /** Claims the token must carry, from your database: never from the request. */
-    readonly expect: FromTarget<Partial<Omit<C, "origin" | "iat" | "exp">>, G>;
+    /**
+     * Claims the token must carry, from your database: never from the request. `tenant`,
+     * `target` and `version` are required, so a token can't move between targets; the origin
+     * is bound separately.
+     */
+    readonly expect: FromTarget<TokenExpectation<C>, G>;
     /**
      * Require the token's `origin` to be the request's. Defaults to `true`; turn it off only for
      * clients that send no `Origin` or `Referer`, such as a native app.
@@ -209,6 +215,8 @@ interface AcceptWithTokenOptions<T, C extends TokenClaims, G = undefined> extend
     readonly target: G;
   }) => LimitRules | Promise<LimitRules>;
 }
+/** What `accept` checks a token against: the three ids always, any custom claim optionally. */
+type TokenExpectation<C extends TokenClaims> = Pick<C, "tenant" | "target" | "version"> & Partial<Omit<C, "tenant" | "target" | "version" | "origin" | "iat" | "exp">>;
 interface Accepted<T, G = undefined> {
   readonly body: T;
   /** What the `target` lookup found; `undefined` without one. */
@@ -277,8 +285,8 @@ interface IntakeGuard {
 }
 /**
  * Guards for anonymous, cross-site public writes. `accept` runs them all in order:
- * ingress → origin → readCapped → parse → verifyToken → consume; each is also a method of its
- * own. Every refusal is generic to the client and logged once at `warn` with ids only.
+ * ingress → target lookup → origin → readCapped → parse → verifyToken → consume; each but the
+ * lookup is also a method of its own. Every refusal is generic to the client and logged once at `warn` with ids only.
  */
 export declare function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard;
 /** Stable codes of {@link PublicIntakeError}. */
@@ -317,8 +325,13 @@ interface PreflightOptions {
 export declare function preflightResponse(req: Request, origins: ReadonlyArray<string>, o?: PreflightOptions): Response;
 /**
  * The per-IP limiter key for a client address: `ip:<IPv4>`, or `ip:<first four groups>::/64`
- * for IPv6, since one subscriber usually holds a whole /64. `null`, an empty or an unparsable
- * address share `ip:unknown`, so a missing header is never an unlimited bypass.
+ * for IPv6, since one subscriber usually holds a whole /64. An IPv4-mapped IPv6 address
+ * (`::ffff:203.0.113.7`, also in hex) keys as its IPv4 address. A port or brackets, as some
+ * proxies report them, are dropped. `null`, an empty or an unparsable address share
+ * `ip:unknown`, so a missing header is never an unlimited bypass.
+ *
+ * A /64 is still a coarse bucket: a client holding a /48 can rotate through 65,536 of them.
+ * Treat the per-IP limit as a flood brake, and key exact limits on verified values.
  */
 export declare function ipKey(address: string | null): string;
 /**
@@ -353,5 +366,5 @@ export declare function workersRateLimiter(bindings: Readonly<Record<`${number}/
  * matched.
  */
 export declare function requestOrigin(req: Request): string | null;
-export type { AcceptOptions, AcceptWithTokenOptions, Accepted, AcceptedWithToken, FromTarget, GuardDegradedEvent, GuardEvent, GuardName, GuardReason, GuardRefusedEvent, IntakeGuard, IntakeGuardOptions, IssueClaims, IssueOptions, Issued, LimitRule, MintClaims, PayloadBounds, PreflightOptions, PublicIntakeErrorCode, RateLimitDecision, RateLimitPort, RateLimitRule, Refusal, RefusalKind, SpamSignals, SpamVerdict, TokenClaims, VerifiedId, WorkersRateLimitBinding };
+export type { AcceptOptions, AcceptWithTokenOptions, Accepted, AcceptedWithToken, FromTarget, GuardDegradedEvent, GuardEvent, GuardName, GuardReason, GuardRefusedEvent, IntakeGuard, IntakeGuardOptions, IssueClaims, IssueOptions, Issued, LimitRule, MintClaims, PayloadBounds, PreflightOptions, PublicIntakeErrorCode, RateLimitDecision, RateLimitPort, RateLimitRule, Refusal, RefusalKind, SpamSignals, SpamVerdict, TokenClaims, TokenExpectation, VerifiedId, WorkersRateLimitBinding };
 ```

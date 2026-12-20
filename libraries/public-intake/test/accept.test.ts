@@ -271,7 +271,10 @@ describe("the target lookup", () => {
         target: () => find("target_1"),
         origins: (f) => f.origins,
         schema: submission,
-        token: { from: (body) => body.token, expect: (f) => ({ version: f.revision }) },
+        token: {
+          from: (body) => body.token,
+          expect: (f) => ({ tenant: f.tenantId, target: f.id, version: f.revision }),
+        },
       },
     );
 
@@ -362,7 +365,7 @@ describe("issue", () => {
   });
 
   it("refuses an unknown target, an unlisted site and a request with no origin", async () => {
-    const { guard, request } = setup();
+    const { guard, request, events } = setup();
     const claims = { tenant: "tenant_1", target: "target_1", version: "1" };
     const get = (origin: string | null) => request(undefined, { method: "GET", origin });
 
@@ -382,6 +385,11 @@ describe("issue", () => {
     ];
 
     expect(results.every(isRefusal)).toBe(true);
+    expect(events.map((e) => [e.guard, e.reason])).toEqual([
+      ["target", "target_unavailable"],
+      ["origin", "origin_mismatch"],
+      ["origin", "origin_missing"],
+    ]);
   });
 
   it("carries custom claims through to the verified token", async () => {
@@ -414,5 +422,181 @@ describe("guard.spamVerdict", () => {
     expect(guard.spamVerdict(verified, { honeypot: false })).toBe("accept");
     expect(guard.spamVerdict(verified, { honeypot: false, duplicate: true })).toBe("hold");
     expect(guard.spamVerdict(verified, { honeypot: true })).toBe("reject");
+  });
+});
+
+describe("review fixes", () => {
+  const form = { id: "target_1", tenantId: "tenant_1", revision: "1", origins: [TEST_ORIGIN] };
+  const options = {
+    schema: submission,
+    token: { from: (body: { token: string }) => body.token, expect: expect_ },
+  };
+
+  it("answers an unknown target and an unlisted site with byte-identical responses", async () => {
+    const { guard, request } = setup();
+    const probe = () => request({ answer: "" }, { origin: "https://attacker.example" });
+
+    const unknown = await guard.accept(probe(), {
+      ...options,
+      clientIp: null,
+      target: () => null,
+      origins: (f: typeof form) => f.origins,
+    });
+    const known = await guard.accept(probe(), {
+      ...options,
+      clientIp: null,
+      target: () => form,
+      origins: (f: typeof form) => f.origins,
+    });
+    const issuedUnknown = await guard.issue(probe(), {
+      clientIp: null,
+      target: () => null,
+      origins: (f: typeof form) => f.origins,
+      claims: expect_,
+    });
+    const issuedKnown = await guard.issue(probe(), {
+      clientIp: null,
+      target: () => form,
+      origins: (f: typeof form) => f.origins,
+      claims: expect_,
+    });
+
+    const [a, b, c, d] = await Promise.all(
+      [unknown, known, issuedUnknown, issuedKnown].map((r) =>
+        responseBytes(refusalResponse(r as never)),
+      ),
+    );
+    expect(b).toEqual(a);
+    // issue refusals add no-store, which refusalResponse sets anyway
+    expect(d).toEqual(c);
+    expect(c).toEqual(a);
+  });
+
+  it("refuses to run a token check that leaves out tenant, target or version", async () => {
+    const { guard, request } = setup();
+    const req = () => request({ token: "x", answer: "", website: "" });
+    const base = { clientIp: null, origins: [TEST_ORIGIN], schema: submission };
+
+    await expect(
+      guard.accept(req(), {
+        ...base,
+        token: { from: (b: { token: string }) => b.token, expect: {} as never },
+      }),
+    ).rejects.toMatchObject({ details: { path: "token.expect.tenant", reason: "not_string" } });
+    await expect(
+      guard.accept(req(), {
+        ...base,
+        token: {
+          from: (b: { token: string }) => b.token,
+          expect: { tenant: "tenant_1", target: "target_1" } as never,
+        },
+      }),
+    ).rejects.toMatchObject({ details: { path: "token.expect.version" } });
+    await expect(
+      guard.accept(req(), {
+        ...base,
+        target: () => form,
+        token: { from: (b: { token: string }) => b.token, expect: (() => undefined) as never },
+      }),
+    ).rejects.toMatchObject({ details: { path: "token.expect", reason: "not_an_object" } });
+  });
+
+  it("refuses a token key spread in as undefined instead of skipping the check", async () => {
+    const { guard, request } = setup();
+    const spread = { clientIp: null, origins: [TEST_ORIGIN], schema: submission, token: undefined };
+
+    await expect(guard.accept(request({ answer: "" }), spread as never)).rejects.toMatchObject({
+      details: { path: "token", reason: "not_an_object" },
+    });
+  });
+
+  it("refuses function options without a target lookup, before reading anything", async () => {
+    const { guard, request, events } = setup();
+    const req = request({ answer: "" });
+
+    await expect(
+      guard.accept(req, {
+        clientIp: null,
+        origins: ((f: typeof form) => f.origins) as never,
+        schema: submission,
+      }),
+    ).rejects.toMatchObject({ details: { path: "origins", reason: "function_without_target" } });
+    await expect(
+      guard.issue(request(undefined, { method: "GET" }), {
+        clientIp: null,
+        origins: [TEST_ORIGIN],
+        claims: ((f: typeof form) => ({
+          tenant: f.tenantId,
+          target: f.id,
+          version: f.revision,
+        })) as never,
+      }),
+    ).rejects.toMatchObject({ details: { path: "claims", reason: "function_without_target" } });
+    expect(req.bodyUsed).toBe(false);
+    expect(events).toEqual([]);
+  });
+
+  it("keeps a default bound when its override is undefined, and rejects a broken one", async () => {
+    const { guard, request } = setup();
+    const long = { token: "", answer: "x".repeat(20_000), website: "" };
+
+    const result = await guard.accept(request(long), {
+      clientIp: null,
+      origins: [TEST_ORIGIN],
+      schema: submission,
+      bounds: { maxStringLength: undefined } as never,
+    });
+    expect(isRefusal(result)).toBe(true);
+
+    await expect(
+      guard.accept(request(long), {
+        clientIp: null,
+        origins: [TEST_ORIGIN],
+        schema: submission,
+        bounds: { maxKeys: -1 },
+      }),
+    ).rejects.toMatchObject({ details: { path: "bounds.maxKeys" } });
+  });
+
+  it("checks the origin before reading the body", async () => {
+    const { guard, request, events } = setup();
+    const req = request({ answer: "" }, { origin: "https://evil.example" });
+
+    await guard.accept(req, { clientIp: null, origins: [TEST_ORIGIN], schema: submission });
+
+    expect(req.bodyUsed).toBe(false);
+    expect(events.map((e) => e.reason)).toEqual(["origin_mismatch"]);
+  });
+
+  it("issues a token from a Referer-only request, bound to the Referer's origin", async () => {
+    const { guard } = setup();
+    const req = new Request("https://intake.test/config", {
+      headers: { referer: `${OTHER_ORIGIN}/pricing?x=1` },
+    });
+
+    const issued = await guard.issue(req, {
+      clientIp: null,
+      origins: [TEST_ORIGIN, OTHER_ORIGIN],
+      claims: expect_,
+    });
+
+    expect(isRefusal(issued) ? null : issued.claims.origin).toBe(OTHER_ORIGIN);
+  });
+
+  it("never lets an origin in expect replace the request's origin", async () => {
+    const { guard, token, request } = setup();
+    const issued = await token({ origin: OTHER_ORIGIN });
+
+    const result = await guard.accept(request({ token: issued, answer: "", website: "" }), {
+      clientIp: null,
+      origins: [TEST_ORIGIN, OTHER_ORIGIN],
+      schema: submission,
+      token: {
+        from: (b) => b.token,
+        expect: { ...expect_, origin: OTHER_ORIGIN } as never,
+      },
+    });
+
+    expect(isRefusal(result)).toBe(true);
   });
 });

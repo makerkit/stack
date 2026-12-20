@@ -16,6 +16,7 @@ export type {
   RateLimitDecision,
   RateLimitPort,
   RateLimitRule,
+  TokenExpectation,
 } from "./guard.ts";
 
 export { corsHeaders, preflightResponse } from "./cors.ts";

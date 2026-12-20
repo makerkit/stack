@@ -13,7 +13,7 @@ export type GuardName =
   | "rate_limit";
 
 export type GuardReason =
-  // target: the `origins` lookup of `accept` or `issue` returned null
+  // target: the `target` lookup of `accept` or `issue` found nothing (null or undefined)
   | "target_unavailable"
   // body
   | "declared_too_large"

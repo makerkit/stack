@@ -69,13 +69,26 @@ type HeadersInput = ConstructorParameters<typeof Headers>[0];
 
 /**
  * The response for any refusal. The refusal's own `headers`, then `cors`, are applied first,
- * so they can never replace the content type, caching or `Retry-After`.
+ * so they can never replace the content type, caching or `Retry-After`. Every refusal varies on
+ * `Origin`, whether or not it carries a CORS grant: a header present on some refusals and not
+ * others would tell a prober which targets exist.
  */
 export function refusalResponse(r: Refusal, cors?: HeadersInput): Response {
   const headers = new Headers(r.headers);
+  const vary = new Set<string>(["Origin"]);
+  for (const source of [headers, new Headers(cors)]) {
+    for (const token of (source.get("vary") ?? "").split(",")) {
+      const name = token.trim();
+      // compare case-insensitively, keep the first spelling
+      if (name !== "" && ![...vary].some((seen) => seen.toLowerCase() === name.toLowerCase())) {
+        vary.add(name);
+      }
+    }
+  }
   for (const [name, value] of new Headers(cors)) {
     headers.set(name, value);
   }
+  headers.set("vary", [...vary].join(", "));
   headers.set("content-type", "application/json; charset=utf-8");
   headers.set("cache-control", "no-store");
   if (r.kind === "rate_limited" && r.retryAfterSeconds !== undefined) {

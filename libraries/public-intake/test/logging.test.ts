@@ -90,7 +90,10 @@ async function refuseEverything() {
       origins: ["https://founder.example"],
       requireOriginHeader: false,
       schema: answer,
-      token: { from: () => m.session, expect: { target: "dest_1" } },
+      token: {
+        from: () => m.session,
+        expect: { tenant: "org_1", target: "dest_1", version: "rev_1" },
+      },
     }),
   );
   await record(() =>

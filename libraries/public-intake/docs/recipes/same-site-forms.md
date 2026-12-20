@@ -146,7 +146,11 @@ export async function acceptMessage(request: Request, clientIp: string | null) {
     origins: [SITE],
     schema: timedSchema,
     // an expired page, a token from another form and a forgery all look the same
-    token: { from: (body) => body.token, expect: { target: "contact" } },
+    token: {
+      from: (body) => body.token,
+      // the ids renderContactPage minted: a token for another form or revision is refused
+      expect: { tenant: "example", target: "contact", version: "1" },
+    },
   });
   if (isRefusal(intake)) return refusalResponse(intake);
 

@@ -11,6 +11,8 @@ export function corsHeaders(req: Request, origins: ReadonlyArray<string>): Heade
   const origin = allowedOrigin(req, origins);
   if (origin !== null) {
     headers.set("access-control-allow-origin", origin);
+    // lets the page read how long to wait after a 429
+    headers.set("access-control-expose-headers", "Retry-After");
   }
   return headers;
 }

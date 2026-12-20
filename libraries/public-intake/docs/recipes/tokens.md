@@ -45,7 +45,7 @@ declare function findOpenSurvey(id: string): Promise<Survey | null>;
 | `iat`     | set by the guard: when the token was issued    | (used by `spamVerdict`, never compared)      |
 | `exp`     | set by the guard: `iat` plus `tokenTtlSeconds` | the page was open too long                   |
 
-On submit, `accept` compares the token's `origin` with the request's, and every claim in `token.expect` with the value you give. Compute `expect` from the target your lookup returned, never from the request body. A claim you leave out isn't checked: without `version`, for example, tokens from every revision pass.
+On submit, `accept` compares the token's `origin` with the request's, and every claim in `token.expect` with the value you give. Compute `expect` from the target your lookup returned, never from the request body. `tenant`, `target` and `version` are required, so a token can't move between targets or revisions. Custom claims and `session` are checked only when you include them.
 
 Tokens are signed, not encrypted: anyone holding one can decode its claims. Never put personal data, internal flags or anything secret in a claim. The ids you put there should be safe to show the visitor.
 
@@ -92,7 +92,14 @@ export async function readVariant(request: Request, surveyId: string) {
     target: () => findOpenSurvey(surveyId),
     origins: (survey) => survey.origins,
     schema: answersSchema,
-    token: { from: (body) => body.token, expect: (survey) => ({ target: survey.id }) },
+    token: {
+      from: (body) => body.token,
+      expect: (survey) => ({
+        tenant: survey.tenantId,
+        target: survey.id,
+        version: survey.revision,
+      }),
+    },
   });
   return isRefusal(intake) ? null : intake.claims.variant;
 }

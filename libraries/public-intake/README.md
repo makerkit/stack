@@ -275,7 +275,7 @@ Public Intake guards one request at a time, inside your handler, with no storage
 
 ## CORS
 
-`corsHeaders(request, origins)` echoes the request's `Origin` when it is on the list and always sets `Vary: Origin`. `preflightResponse(request, origins, options?)` answers an `OPTIONS` preflight: 204 with the grant for a listed site, the generic refusal otherwise. It defaults to `POST`, `content-type` and a 600-second cache. Pass an empty list for an unknown or closed target.
+`corsHeaders(request, origins)` echoes the request's `Origin` when it is on the list, exposes `Retry-After` to the page, and always sets `Vary: Origin`. `refusalResponse` sets `Vary: Origin` on every refusal too, with or without a grant, and keeps any `vary` you add, so the header itself never tells a prober whether a target exists. `preflightResponse(request, origins, options?)` answers an `OPTIONS` preflight: 204 with the grant for a listed site, the generic refusal otherwise. It defaults to `POST`, `content-type` and a 600-second cache. Pass an empty list for an unknown or closed target.
 
 ## Payload bounds
 
@@ -301,7 +301,7 @@ Unknown keys are refused even when your schema would strip them. A plain `z.obje
 A token is `base64url(claims).base64url(HMAC-SHA-256)` over the claims with their keys sorted. It carries `tenant`, `target`, `version`, `session` and `origin`, any extra claims you add, and the `iat` and `exp` the guard stamps in epoch milliseconds.
 
 - **Issuing.** `issue` takes the origin from the request and a fresh random `session` unless you pass one. `mintToken` does the same for the session and takes the origin from you, for a page your server renders. Tokens last `tokenTtlSeconds`, 15 minutes by default.
-- **Verification.** `accept` checks the signature in constant time, then the expiry against the guard's clock, then every claim in `expect`, then that the token's origin is the request's. A claim passed as `undefined` is a mismatch, never a wildcard.
+- **Verification.** `accept` checks the signature in constant time, then the expiry against the guard's clock, then every claim in `expect`, then that the token's origin is the request's. A claim passed as `undefined` is a mismatch, never a wildcard. Your claims type `C` is trusted as declared: the guard checks the values you expect, not the shape of extra claims, so read custom claims you didn't put in `expect` as data your server signed, not as validated input.
 - **Rotation.** Tokens signed with either secret verify, so a rotation doesn't break forms already open in respondents' browsers.
 - **Replay.** A token can be replayed until it expires. Limit each session and make writes idempotent.
 
@@ -311,7 +311,7 @@ The [tokens recipe](docs/recipes/tokens.md) covers custom claims, choosing a lif
 
 `RateLimitPort` is one method your app implements over its own limiter. It answers `"allowed"`, `"denied"` or `"unavailable"`, and a thrown error counts as `"unavailable"`. The library ships no limiter, only `workersRateLimiter`, which adapts Cloudflare Workers rate-limit bindings to the port.
 
-- **The per-IP limit fails open.** It is the approximate perimeter, and a limiter outage must not take down every form. `accept` keys it with `ipKey(clientIp)`, which groups IPv6 addresses by /64 and gives a missing address one shared key.
+- **The per-IP limit fails open.** It is the approximate perimeter, and a limiter outage must not take down every form. `accept` keys it with `ipKey(clientIp)`, which drops a port or brackets, keys IPv4-mapped IPv6 addresses as IPv4, groups other IPv6 addresses by /64, and gives a missing or malformed address one shared key. A /64 is still coarse: a client holding a /48 can rotate through 65,536 of them, which is why exact limits key on verified values instead.
 - **`limits` fail closed by default.** They protect a write, so a limiter outage refuses. Set `failClosed: false` on a rule to let it degrade instead.
 - **Fail-open runs** emit a `degraded` warning, so a limiter that has stopped working is visible.
 
@@ -343,6 +343,9 @@ Respondent input never throws: it is refused. A wiring mistake throws `PublicInt
 - a secret under 32 bytes
 - a TTL or rate-limit rule that isn't a positive integer
 - an empty limiter key
+- a `token.expect` without `tenant`, `target` and `version`, or a `token` key that is present but `undefined`
+- an `origins`, `expect` or `claims` function without a `target` lookup
+- a payload bound that isn't a non-negative integer (an `undefined` bound keeps its default)
 - invalid claims at mint
 - a clock that returns an invalid date
 - a request whose body was already read

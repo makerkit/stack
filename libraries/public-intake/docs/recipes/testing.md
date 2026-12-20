@@ -27,7 +27,10 @@ export function feedbackRoute(
       origins: ["https://example.com"],
       schema: feedbackSchema,
       bounds: { maxBytes: 4 * 1024 },
-      token: { from: (body) => body.token, expect: { target: "target_1" } },
+      token: {
+        from: (body) => body.token,
+        expect: { tenant: "tenant_1", target: "target_1", version: "1" },
+      },
       limits: ({ claims }) => [{ key: `session:${claims.session}`, limit: 5, windowSeconds: 60 }],
     });
     if (isRefusal(intake)) return refusalResponse(intake);
