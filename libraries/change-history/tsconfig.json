@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    // The runtime must work on Workers and in browsers: no Node globals in src/.
+    "lib": ["ESNext", "DOM"],
+    "types": []
+  },
+  "include": ["src/**/*.ts"]
+}
