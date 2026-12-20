@@ -68,6 +68,37 @@ async function refuseEverything() {
   }
   await record(() => guard.verifyToken(`${m.body}.${m.session}`, {}));
   await record(() => guard.verifyToken(token, { session: m.session }));
+  // accept and issue: an unknown target, an unlisted site, a token with no origin to bind
+  await record(() =>
+    guard.accept(post(JSON.stringify({ text: m.body }), headers), {
+      clientIp: m.ip,
+      origins: async () => null,
+      schema: answer,
+    }),
+  );
+  await record(() =>
+    guard.accept(post(JSON.stringify({ text: "ok" }), headers), {
+      clientIp: m.ip,
+      origins: ["https://founder.example"],
+      schema: answer,
+    }),
+  );
+  await record(() =>
+    guard.accept(post(JSON.stringify({ text: "ok" }), { "user-agent": m.agent }), {
+      clientIp: m.ip,
+      origins: ["https://founder.example"],
+      requireOriginHeader: false,
+      schema: answer,
+      token: { from: () => m.session, expect: { target: "dest_1" } },
+    }),
+  );
+  await record(() =>
+    guard.issue(new Request("https://intake.test/config", { headers }), {
+      clientIp: m.ip,
+      origins: ["https://founder.example"],
+      claims: { tenant: "org_1", target: "dest_1", version: "rev_1" },
+    }),
+  );
   limiterReturns("denied");
   await record(() => guard.ingress(post("{}", headers), m.ip));
   await record(() =>

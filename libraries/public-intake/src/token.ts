@@ -22,8 +22,13 @@ export interface TokenClaims {
   readonly exp: number;
 }
 
-/** The claims a caller passes to `mintToken`: everything but the times. */
-export type MintClaims<C extends TokenClaims> = Omit<C, "iat" | "exp">;
+/**
+ * The claims a caller passes to `mintToken`: everything but the times. `session` defaults to a
+ * random UUID, a fresh session per token.
+ */
+export type MintClaims<C extends TokenClaims> = Omit<C, "iat" | "exp" | "session"> & {
+  readonly session?: string;
+};
 
 export type TokenFailure =
   | "token_malformed"
@@ -73,12 +78,19 @@ export function createTokenSigner(o: {
   }
   const ttlMs = o.ttlSeconds * 1000;
 
-  async function mint<C extends TokenClaims>(claims: MintClaims<C>): Promise<string> {
+  async function mint<C extends TokenClaims>(
+    claims: MintClaims<C>,
+  ): Promise<{ token: string; claims: TokenClaims }> {
     const iat = o.clock.now().getTime();
     if (!Number.isFinite(iat)) {
       throw invalidInput("clock", "invalid_date");
     }
-    const full: Record<string, unknown> = { ...claims, iat, exp: iat + ttlMs };
+    const full: Record<string, unknown> = {
+      ...claims,
+      session: claims.session ?? crypto.randomUUID(),
+      iat,
+      exp: iat + ttlMs,
+    };
     assertMintable(full);
 
     const payload = base64UrlEncode(encoder.encode(canonicalJson(full)));
@@ -87,7 +99,7 @@ export function createTokenSigner(o: {
     if (token.length > MAX_TOKEN_LENGTH) {
       throw invalidInput("claims", "too_large");
     }
-    return token;
+    return { token, claims: full as unknown as TokenClaims };
   }
 
   async function verify(

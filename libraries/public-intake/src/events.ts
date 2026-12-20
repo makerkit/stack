@@ -3,9 +3,18 @@
  * so no event can carry a body, an answer, an IP, a user agent or a header
  * value. Rate-limit keys (which may hold an IP) are never logged.
  */
-export type GuardName = "ingress" | "body" | "origin" | "payload" | "token" | "rate_limit";
+export type GuardName =
+  | "ingress"
+  | "target"
+  | "body"
+  | "origin"
+  | "payload"
+  | "token"
+  | "rate_limit";
 
 export type GuardReason =
+  // target: the `origins` lookup of `accept` or `issue` returned null
+  | "target_unavailable"
   // body
   | "declared_too_large"
   | "streamed_too_large"

@@ -1,13 +1,30 @@
-export { createIntakeGuard } from "./guard.ts";
+export { createIntakeGuard, DEFAULT_TOKEN_TTL_SECONDS } from "./guard.ts";
 export { isPublicIntakeError, PublicIntakeError } from "./errors.ts";
 export type { PublicIntakeErrorCode } from "./errors.ts";
 export type {
+  Accepted,
+  AcceptedWithToken,
+  AcceptOptions,
+  AcceptWithTokenOptions,
+  AllowedOrigins,
   IntakeGuard,
   IntakeGuardOptions,
+  Issued,
+  IssueClaims,
+  IssueOptions,
+  LimitRule,
   RateLimitDecision,
   RateLimitPort,
   RateLimitRule,
 } from "./guard.ts";
+
+export { corsHeaders, preflightResponse } from "./cors.ts";
+export type { PreflightOptions } from "./cors.ts";
+
+export { ipKey, sha256Key } from "./keys.ts";
+
+export { workersRateLimiter } from "./workers.ts";
+export type { WorkersRateLimitBinding } from "./workers.ts";
 
 export { isRefusal, REFUSAL_BODY, REFUSED, refusalResponse } from "./refusal.ts";
 export type { Refusal, RefusalKind } from "./refusal.ts";

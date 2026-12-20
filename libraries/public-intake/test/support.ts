@@ -18,6 +18,8 @@ export function setup(options: TestPublicIntakeOptions = {}) {
     events: intake.events,
     clock: intake.clock,
     limiterReturns: intake.setLimiter,
+    token: intake.token,
+    request: intake.request,
   };
 }
 

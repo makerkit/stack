@@ -14,6 +14,11 @@ export interface Refusal {
   readonly kind: RefusalKind;
   /** Set only on `rate_limited`: seconds until the window resets. */
   readonly retryAfterSeconds?: number;
+  /**
+   * Headers `refusalResponse` sends with this refusal. `accept` and `issue` set the CORS
+   * headers here, so a browser can read the refusal once the request's origin is known.
+   */
+  readonly headers?: Headers;
 }
 
 export const TOO_LARGE: Refusal = Object.freeze({
@@ -39,6 +44,11 @@ export function rateLimited(retryAfterSeconds: number): Refusal {
   });
 }
 
+/** The same refusal, carrying `headers` into its response. */
+export function withHeaders(r: Refusal, headers: Headers): Refusal {
+  return Object.freeze({ ...r, headers });
+}
+
 export function isRefusal(value: unknown): value is Refusal {
   return (
     typeof value === "object" && value !== null && (value as Partial<Refusal>)[REFUSAL] === true
@@ -58,12 +68,14 @@ export const REFUSAL_BODY = '{"error":"unavailable"}';
 type HeadersInput = ConstructorParameters<typeof Headers>[0];
 
 /**
- * The response for any refusal. `cors` headers are applied first, so they can
- * never replace the content type, caching or `Retry-After`.
+ * The response for any refusal. The refusal's own `headers`, then `cors`, are applied first,
+ * so they can never replace the content type, caching or `Retry-After`.
  */
-
 export function refusalResponse(r: Refusal, cors?: HeadersInput): Response {
-  const headers = new Headers(cors);
+  const headers = new Headers(r.headers);
+  for (const [name, value] of new Headers(cors)) {
+    headers.set(name, value);
+  }
   headers.set("content-type", "application/json; charset=utf-8");
   headers.set("cache-control", "no-store");
   if (r.kind === "rate_limited" && r.retryAfterSeconds !== undefined) {
