@@ -253,15 +253,51 @@ const { rows } = await fromPool.query<{ id: string }>(
 );
 ```
 
-| Adapter          | Transactions                                                                                                      | Savepoints                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `fromPg(pool)`   | Borrows one client per transaction; destroys it when BEGIN, COMMIT or ROLLBACK fails or the client emits `error`. | `SAVEPOINT` statements    |
-| `fromPg(client)` | Runs on the caller's connected client; root queries wait while a transaction is open.                             | `SAVEPOINT` statements    |
-| `fromPostgresJs` | `sql.begin()`; any failed statement rejects the transaction with the driver error.                                | postgres.js `savepoint()` |
-| `fromPGlite`     | `db.transaction()`; one session, so transactions run one at a time.                                               | `SAVEPOINT` statements    |
+| Adapter          | Transactions                                                                                                      | Savepoints                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `fromPg(pool)`   | Borrows one client per transaction; destroys it when BEGIN, COMMIT or ROLLBACK fails or the client emits `error`. | `SAVEPOINT` statements                               |
+| `fromPg(client)` | Runs on the caller's connected client; root queries wait while a transaction is open.                             | `SAVEPOINT` statements                               |
+| `fromPostgresJs` | `sql.begin()`; any failed statement rejects the transaction with the driver error.                                | postgres.js `savepoint()`                            |
+| `fromPGlite`     | `db.transaction()`; one session, so transactions run one at a time.                                               | `SAVEPOINT` statements                               |
+| `fromDrizzle`    | `db.transaction()`, or joins a Drizzle transaction you opened.                                                    | `SAVEPOINT` statements, or postgres.js `savepoint()` |
 
 The adapters do not normalize type parsing. For example `int8` is a string in node-postgres and
 postgres.js, and a number or `BigInt` in PGlite. Cast in SQL (`::int`, `::text`) where it matters.
+
+### Drizzle
+
+If your application uses Drizzle ORM, `fromDrizzle` from `@makerkit/stack-kit/sql/drizzle` lets
+a Stack library write in the same transaction as your Drizzle code. Install `drizzle-orm` with
+its node-postgres or postgres.js driver; both also work behind Cloudflare Hyperdrive.
+
+```ts
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
+import { fromDrizzle } from "@makerkit/stack-kit/sql/drizzle";
+
+const db = drizzle({ client: new pg.Pool({ connectionString: process.env.DATABASE_URL }) });
+
+// A Drizzle database gives a root executor, for stores and migrations.
+const executor = fromDrizzle(db);
+
+await db.transaction(async (tx) => {
+  await tx.execute(sql`UPDATE billing.invoice SET status = 'paid' WHERE id = ${"inv_1"}`);
+  // A Drizzle transaction gives an executor bound to it: pass it to a library's
+  // inTransaction(), and Drizzle commits or rolls back both writes together.
+  const inTx = fromDrizzle(tx);
+  await inTx.query("INSERT INTO billing.receipt (invoice_id) VALUES ($1)", ["inv_1"]);
+});
+```
+
+- Drizzle numbers parameters itself, so each occurrence of a reused placeholder is bound
+  separately and PostgreSQL infers its type from its own context. Cast an occurrence that has
+  none: `$1::text IS NULL OR name = $1`.
+- Driver errors reach you unwrapped, with their SQLSTATE `code`, rather than as Drizzle's
+  `DrizzleQueryError`, whose message would carry the parameter values.
+- Drizzle's PGlite driver runs one statement per call, which Stack's helpers and migrations
+  need more than, so `fromDrizzle` refuses it with `INVALID_INPUT`. Use `fromPGlite` on the
+  PGlite database instead.
 
 ### Transactions and savepoints
 

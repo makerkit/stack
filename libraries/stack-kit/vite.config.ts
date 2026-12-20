@@ -42,6 +42,7 @@ export default defineConfig({
       "sql/pg": "src/sql/pg.ts",
       "sql/postgres-js": "src/sql/postgres-js.ts",
       "sql/pglite": "src/sql/pglite.ts",
+      "sql/drizzle": "src/sql/drizzle.ts",
       "testing/clock": "src/testing/clock.ts",
       testing: "src/testing.ts",
     },
