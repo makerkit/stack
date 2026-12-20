@@ -4,62 +4,44 @@ Test your intake routes the way a browser and an attacker will call them: with r
 
 ## Inject the guard
 
-A route that creates its own guard can't be tested with a fake clock. Build routes from a guard instead, and pass the same clock to anything in the route that reads time, such as the spam timing:
+A route that creates its own guard can't be tested with a fake clock. Build routes from a guard instead. Because `accept` and `guard.spamVerdict` read time from the guard, the fake clock reaches every part of the route:
 
 <!-- snippet:preamble -->
 
 ```ts
-import {
-  DEFAULT_PAYLOAD_BOUNDS,
-  isRefusal,
-  refusalResponse,
-  spamVerdict,
-} from "@makerkit/public-intake";
+import { isRefusal, refusalResponse } from "@makerkit/public-intake";
 import type { IntakeGuard } from "@makerkit/public-intake";
-import type { Clock } from "@makerkit/stack-kit";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 type Feedback = { token: string; rating: string; website: string };
 declare const feedbackSchema: StandardSchemaV1<unknown, Feedback>;
 
-/** The feedback route, built from whatever guard and clock the caller supplies. */
+/** The feedback route, built from whatever guard the caller supplies. */
 export function feedbackRoute(
   guard: IntakeGuard,
-  clock: Clock,
   save: (rating: string, held: boolean) => Promise<void>,
 ) {
   return async (request: Request): Promise<Response> => {
-    const raw = await guard.readCapped(request, 4 * 1024);
-    if (isRefusal(raw)) return refusalResponse(raw);
-    const body = guard.parse(raw, feedbackSchema, DEFAULT_PAYLOAD_BOUNDS);
-    if (isRefusal(body)) return refusalResponse(body);
-    const claims = await guard.verifyToken(body.token, { target: "feedback" });
-    if (isRefusal(claims)) return refusalResponse(claims);
-    const limited = await guard.consume({
-      key: `session:${claims.session}`,
-      limit: 5,
-      windowSeconds: 60,
-      failClosed: true,
+    const intake = await guard.accept(request, {
+      clientIp: request.headers.get("cf-connecting-ip"),
+      origins: ["https://example.com"],
+      schema: feedbackSchema,
+      bounds: { maxBytes: 4 * 1024 },
+      token: { from: (body) => body.token, expect: { target: "target_1" } },
+      limits: ({ claims }) => [{ key: `session:${claims.session}`, limit: 5, windowSeconds: 60 }],
     });
-    if (limited) return refusalResponse(limited);
+    if (isRefusal(intake)) return refusalResponse(intake);
 
-    const verdict = spamVerdict({
-      honeypot: body.website !== "",
-      msSinceIssue: clock.now().getTime() - claims.iat,
-      burst: false,
-      duplicate: false,
-    });
-    if (verdict !== "reject") await save(body.rating, verdict === "hold");
+    const verdict = guard.spamVerdict(intake.claims, { honeypot: intake.body.website !== "" });
+    if (verdict !== "reject") await save(intake.body.rating, verdict === "hold");
     return Response.json({ status: "received" }, { status: 202 });
   };
 }
 ```
 
-In production, call `feedbackRoute(guard, systemClock, save)` with `systemClock` from `@makerkit/stack-kit`.
-
 ## Set up a test
 
-`createTestPublicIntake` starts its fake clock at 2026-01-01T00:00:00Z and its limiter at `"allowed"`:
+`createTestPublicIntake` starts its fake clock at 2026-01-01T00:00:00Z and its limiter at `"allowed"`. `token()` mints a token from `TEST_CLAIMS`, bound to `TEST_ORIGIN` (`https://example.com`), with your overrides. `request()` builds a POST as a browser on that origin sends it:
 
 <!-- snippet:preamble -->
 
@@ -69,26 +51,11 @@ import { createTestPublicIntake } from "@makerkit/public-intake/testing";
 function setup() {
   const intake = createTestPublicIntake();
   const saved: Array<{ rating: string; held: boolean }> = [];
-  const route = feedbackRoute(intake.guard, intake.clock, async (rating, held) => {
+  const route = feedbackRoute(intake.guard, async (rating, held) => {
     saved.push({ rating, held });
   });
-  const token = () =>
-    intake.guard.mintToken({
-      tenant: "org_1",
-      target: "feedback",
-      version: "1",
-      session: "session_1",
-      origin: "https://example.com",
-    });
-  const post = (body: unknown) =>
-    route(
-      new Request("https://example.com/feedback", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    );
-  return { ...intake, saved, token, post };
+  const post = (body: unknown) => route(intake.request(body));
+  return { ...intake, saved, post };
 }
 ```
 
@@ -134,6 +101,24 @@ test("an expired token is refused like any other bad token", async () => {
   assert.deepEqual(saved, []);
 });
 
+test("a token issued for another site is refused, and that site can read why", async () => {
+  const { guard, token, saved } = setup();
+  const route = feedbackRoute(guard, async () => undefined);
+  const issued = await token({ origin: "https://other.example" });
+
+  const response = await route(
+    new Request("https://intake.test/feedback", {
+      method: "POST",
+      headers: { origin: "https://example.com", "content-type": "application/json" },
+      body: JSON.stringify({ token: issued, rating: "5", website: "" }),
+    }),
+  );
+
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://example.com");
+  assert.deepEqual(saved, []);
+});
+
 test("a write is refused while the limiter is down", async () => {
   const { clock, token, post, setLimiter, saved } = setup();
   const issued = await token();
@@ -165,11 +150,19 @@ test("a chunked body with no Content-Length is cut off at the cap", async () => 
     },
   });
   // `duplex` is required for a streamed request body, and missing from older type definitions
-  const init = { method: "POST", body: endless, duplex: "half" } as RequestInit;
+  const init = {
+    method: "POST",
+    headers: { origin: "https://example.com" },
+    body: endless,
+    duplex: "half",
+  } as RequestInit;
 
-  const result = await guard.readCapped(new Request("https://example.com/feedback", init), 4096);
+  const response = await feedbackRoute(
+    guard,
+    async () => undefined,
+  )(new Request("https://example.com/feedback", init));
 
-  assert.equal(isRefusal(result) && result.kind, "too_large");
+  assert.equal(response.status, 413);
   assert.ok(pulled <= 6, "the stream is cancelled, not drained");
 });
 
@@ -192,20 +185,25 @@ Plant a unique marker in every part of a hostile request, then check that it app
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-test("guard events never contain the body, headers or limiter keys", async () => {
+test("guard events never contain the body, headers or the client IP", async () => {
   const { guard, events, setLimiter } = setup();
+  const route = feedbackRoute(guard, async () => undefined);
   const marker = `MARKER${crypto.randomUUID()}`;
-  const hostile = () =>
+  const hostile = (origin: string) =>
     new Request("https://example.com/feedback", {
       method: "POST",
-      headers: { origin: `https://${marker.toLowerCase()}.example`, "user-agent": marker },
+      headers: {
+        origin,
+        "user-agent": marker,
+        "cf-connecting-ip": `203.0.113.${marker}`,
+      },
       body: JSON.stringify({ token: marker, rating: marker.repeat(1000), website: marker }),
     });
 
-  guard.checkOrigin(hostile(), ["https://example.com"], { requireHeader: true });
-  await guard.verifyToken(marker, {});
+  await route(hostile(`https://${marker.toLowerCase()}.example`)); // origin refused
+  await route(hostile("https://example.com")); // payload refused
   setLimiter("denied");
-  await guard.ingress(hostile(), `ip:${marker}`);
+  await route(hostile("https://example.com")); // per-IP limit refused
 
   assert.equal(events.length, 3);
   assert.ok(!JSON.stringify(events).toLowerCase().includes(marker.toLowerCase()));

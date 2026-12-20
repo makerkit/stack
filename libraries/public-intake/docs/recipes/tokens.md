@@ -22,6 +22,15 @@ const guard = createIntakeGuard({
   ingress: { limit: 60, windowSeconds: 60 },
   log: (event) => console.warn(JSON.stringify(event)),
 });
+
+/** An open survey, as your database stores it. */
+interface Survey {
+  id: string;
+  tenantId: string;
+  revision: string;
+  origins: string[];
+}
+declare function findOpenSurvey(id: string): Promise<Survey | null>;
 ```
 
 ## What a token binds
@@ -31,12 +40,12 @@ const guard = createIntakeGuard({
 | `tenant`  | the customer that owns the target              | a token from another customer's form         |
 | `target`  | the form, page or widget being written         | a token copied from another form             |
 | `version` | the target's published revision                | the form changed since the page loaded       |
-| `session` | a fresh random id per page load                | another visitor's token, or a forged session |
-| `origin`  | the page's origin, from `requestOrigin`        | the form was lifted onto another site        |
+| `session` | a fresh random id per page load (the default)  | another visitor's token, or a forged session |
+| `origin`  | the page's origin, which `issue` reads         | the form was lifted onto another site        |
 | `iat`     | set by the guard: when the token was issued    | (used by `spamVerdict`, never compared)      |
 | `exp`     | set by the guard: `iat` plus `tokenTtlSeconds` | the page was open too long                   |
 
-On submit, pass the expected values from **your database**, not from the request body. `verifyToken` compares every key you pass and nothing else, so leaving out `version`, for example, accepts tokens from every revision.
+On submit, `accept` compares the token's `origin` with the request's, and every claim in `token.expect` with the value you give. Compute `expect` from the target your lookup returned, never from the request body. A claim you leave out isn't checked: without `version`, for example, tokens from every revision pass.
 
 Tokens are signed, not encrypted: anyone holding one can decode its claims. Never put personal data, internal flags or anything secret in a claim. The ids you put there should be safe to show the visitor.
 
@@ -45,33 +54,51 @@ Tokens are signed, not encrypted: anyone holding one can decode its claims. Neve
 Extend `TokenClaims` with values your route needs and can't trust from the body, such as the A/B variant the visitor was shown or the locale the form rendered in. Extra claims must be strings, finite numbers, booleans or `null`:
 
 ```ts
-import { isRefusal } from "@makerkit/public-intake";
+import { isRefusal, refusalResponse } from "@makerkit/public-intake";
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 interface SurveyClaims extends TokenClaims {
   readonly variant: "short" | "long";
   readonly locale: string;
 }
 
-export async function issue(formId: string, origin: string): Promise<string> {
-  return guard.mintToken<SurveyClaims>({
-    tenant: "org_1",
-    target: formId,
-    version: "revision_3",
-    session: crypto.randomUUID(),
-    origin,
-    variant: Math.random() < 0.5 ? "short" : "long",
-    locale: "en",
+export async function surveyConfig(request: Request, surveyId: string, clientIp: string | null) {
+  const issued = await guard.issue<SurveyClaims, Survey>(request, {
+    clientIp,
+    target: () => findOpenSurvey(surveyId),
+    origins: (survey) => survey.origins,
+    claims: (survey) => ({
+      tenant: survey.tenantId,
+      target: survey.id,
+      version: survey.revision,
+      variant: Math.random() < 0.5 ? "short" : "long",
+      locale: "en",
+    }),
   });
+  if (isRefusal(issued)) return refusalResponse(issued);
+  return Response.json(
+    { token: issued.token, variant: issued.claims.variant },
+    { headers: issued.headers },
+  );
 }
 
+type Answers = { token: string; answers: Record<string, string> };
+declare const answersSchema: StandardSchemaV1<unknown, Answers>;
+
 /** The variant this server chose when it issued the token; the body can't change it. */
-export async function readVariant(token: string, formId: string): Promise<"short" | "long" | null> {
-  const claims = await guard.verifyToken<SurveyClaims>(token, { target: formId });
-  return isRefusal(claims) ? null : claims.variant;
+export async function readVariant(request: Request, surveyId: string) {
+  const intake = await guard.accept<Answers, SurveyClaims, Survey>(request, {
+    clientIp: null,
+    target: () => findOpenSurvey(surveyId),
+    origins: (survey) => survey.origins,
+    schema: answersSchema,
+    token: { from: (body) => body.token, expect: (survey) => ({ target: survey.id }) },
+  });
+  return isRefusal(intake) ? null : intake.claims.variant;
 }
 ```
 
-Pass the type explicitly to `mintToken` and `verifyToken`: TypeScript can't infer it from the claims alone.
+Pass the claims type explicitly to `issue`, `accept`, `mintToken` and `verifyToken`: TypeScript can't infer it from the claims alone. With `issue` and `accept`, the target type follows it.
 
 ## Choose a lifetime
 
@@ -89,24 +116,32 @@ Shorter is safer, but only if the page refreshes the token gracefully.
 
 An expired token is refused like any other bad token, so the page can't tell why it failed. That's deliberate. Handle every 400 the same way: fetch a fresh token and retry once. If the retry fails too, show a generic error and keep the visitor's answers on screen. The [embedded forms recipe](embedded-forms.md#load-and-submit-from-the-browser) shows the browser code.
 
-A fresh token carries a new `session`. For a multi-step form, pass the current session when refreshing, and have your configuration route reissue the token for the same session. Do that only after checking the session belongs to a submission that is still in progress:
+A fresh token carries a new `session`. For a multi-step form, send the current session when refreshing, and reissue the token for the same session. Do that only after checking the session belongs to a submission that is still in progress:
 
 ```ts
-declare function sessionIsInProgress(formId: string, session: string): Promise<boolean>;
+import { isRefusal, refusalResponse } from "@makerkit/public-intake";
 
-export async function refreshToken(o: {
-  formId: string;
-  origin: string;
-  session: string | null;
-}): Promise<string> {
-  const keep = o.session !== null && (await sessionIsInProgress(o.formId, o.session));
-  return guard.mintToken({
-    tenant: "org_1",
-    target: o.formId,
-    version: "revision_3",
-    session: keep && o.session ? o.session : crypto.randomUUID(),
-    origin: o.origin,
+declare function sessionIsInProgress(surveyId: string, session: string): Promise<boolean>;
+
+export async function refreshToken(
+  request: Request,
+  o: { surveyId: string; session: string | null; clientIp: string | null },
+): Promise<Response> {
+  const keep = o.session !== null && (await sessionIsInProgress(o.surveyId, o.session));
+  const issued = await guard.issue(request, {
+    clientIp: o.clientIp,
+    target: () => findOpenSurvey(o.surveyId),
+    origins: (survey) => survey.origins,
+    claims: (survey) => ({
+      tenant: survey.tenantId,
+      target: survey.id,
+      version: survey.revision,
+      // omitted, the session is a fresh random id
+      ...(keep && o.session ? { session: o.session } : {}),
+    }),
   });
+  if (isRefusal(issued)) return refusalResponse(issued);
+  return Response.json({ token: issued.token }, { headers: issued.headers });
 }
 ```
 
@@ -164,7 +199,7 @@ export async function saveStep(o: {
 
 A token can be replayed until it expires. Someone who captures a token can submit with it again, but only to the same form, from the same claimed origin, under the same session. Two things keep that harmless:
 
-- **A limit per session.** A `consume` call keyed `session:<claims.session>`, with `failClosed: true`, caps what one token can do.
+- **A limit per session.** A rule in `limits` keyed `session:<claims.session>` caps what one token can do, and refuses while the limiter is down.
 - **Idempotent writes.** Writing under `(form id, session)` turns a replayed submission into an update of the same row, not a new one. The step rule above makes replaying an older step a no-op.
 
 The same two properties make retries safe for real visitors: a submission that timed out on the way back can simply be sent again.

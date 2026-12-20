@@ -2,19 +2,19 @@
 
 Accept writes from people who aren't signed in without letting the endpoint be flooded, forged or probed. Typical cases are a waitlist or contact form on your own site, a form embedded on a customer's site, a booking guest page and a feedback widget.
 
-Each request passes through a fixed set of guards:
+One call, `guard.accept(request, …)`, runs every guard a public write needs, in order:
 
-- an approximate per-IP limit, before the body is read
-- an `Origin` and `Referer` allowlist
-- a byte cap, counted while the body streams
-- strict JSON with structural bounds, then your schema
-- a short-lived signed request token that binds the submission to one target, session and origin
-- exact rate limits per target and per session, which refuse when the limiter is down
-- a spam verdict from a honeypot, the time since the form loaded, bursts and duplicates
+1. an approximate per-IP limit, before anything else
+2. a lookup of the sites allowed to write to the target, refusing unknown or closed targets
+3. an `Origin` and `Referer` allowlist
+4. a byte cap, counted while the body streams
+5. strict JSON with structural bounds, then your schema
+6. a short-lived signed request token, bound to the target, a session and the page's origin
+7. exact rate limits, which refuse when the limiter is down
 
-Every refusal gets the same response, so a client can't tell which check failed or whether anything exists. Every guard log holds ids and reason codes only, never a body, an IP or a header value.
+It returns the parsed body and the verified token claims, or a refusal. Every refusal gets the same response, so a client can't tell which check failed or whether anything exists. Every guard log holds ids and reason codes only, never a body, an IP or a header value.
 
-The library stores nothing and uses only web platform APIs (Web Crypto, Streams, `Request`, `Response`), so it runs unchanged on Cloudflare Workers, Node, Deno, Bun and in browsers. Your app supplies the routes, the storage and the rate limiter.
+The library stores nothing and uses only web platform APIs (Web Crypto, Streams, `Request`, `Response`), so it runs unchanged on Cloudflare Workers, Node, Deno, Bun and in browsers. It defines a rate-limit port and adapts Cloudflare Workers rate-limit bindings to it. It ships no limiter of its own.
 
 Public Intake is not authentication and not a CAPTCHA. It makes anonymous writes expensive to abuse and cheap to reject. It doesn't prove who is writing.
 
@@ -24,11 +24,14 @@ pnpm add @makerkit/public-intake
 
 ## First 10 minutes
 
-This path guards a waitlist signup on your own site. The [recipes](#recipes) build up from here to cross-site embedded forms.
+This path guards a waitlist signup on your own site. The [recipes](#recipes) build up from here to forms embedded on other sites.
 
 ### 1. Create a guard
 
-Create one guard per process and reuse it for every request. `secrets` signs request tokens: generate at least 32 random bytes, for example with `openssl rand -base64 48`, and keep the value in your secret store. `limiter` adapts your rate limiter. The [rate-limit recipe](docs/recipes/rate-limits.md) has adapters for Cloudflare Workers, PostgreSQL and a single process.
+Create one guard per process and reuse it for every request.
+
+- **`secrets` signs request tokens.** Generate at least 32 random bytes, for example with `openssl rand -base64 48`, and keep the value in your secret store.
+- **`limiter` is your rate limiter.** On Cloudflare Workers, `workersRateLimiter` adapts the platform's rate-limit bindings. Elsewhere, implement the one-method `RateLimitPort` over the limiter you already run. The [rate-limit recipe](docs/recipes/rate-limits.md) covers both.
 
 <!-- snippet:preamble -->
 
@@ -42,17 +45,16 @@ declare const limiter: RateLimitPort;
 const guard = createIntakeGuard({
   // the current secret, then the previous one while you rotate
   secrets: [env.INTAKE_TOKEN_SECRET, env.INTAKE_TOKEN_SECRET_PREVIOUS],
-  tokenTtlSeconds: 15 * 60,
   limiter,
-  // the approximate per-IP limit `ingress` applies before reading a body
-  ingress: { limit: 30, windowSeconds: 60 },
+  // the approximate per-IP limit applied before anything else
+  ingress: { limit: 60, windowSeconds: 60 },
   log: (event) => console.warn(JSON.stringify(event)),
 });
 ```
 
 ### 2. Describe the payload
 
-`parse` validates with any [Standard Schema](https://standardschema.dev) validator: a Zod, Valibot or ArkType schema works as is. With Zod, for example, `z.strictObject({ email: z.email().max(254), website: z.string().max(0) })`.
+The guard validates with any [Standard Schema](https://standardschema.dev) validator: a Zod, Valibot or ArkType schema works as is. With Zod, for example, `z.strictObject({ email: z.email().max(254), website: z.string().max(0) })`.
 
 <!-- snippet:preamble -->
 
@@ -66,31 +68,24 @@ declare const signupSchema: StandardSchemaV1<unknown, Signup>;
 
 ### 3. Guard the route
 
-Run the guards in order and answer every refusal with `refusalResponse`. Each guard returns its result or a `Refusal`, and `isRefusal` tells them apart:
+Pass the request to `accept` and answer a refusal with `refusalResponse`:
 
 ```ts
-import { DEFAULT_PAYLOAD_BOUNDS, isRefusal, refusalResponse } from "@makerkit/public-intake";
+import { isRefusal, refusalResponse } from "@makerkit/public-intake";
 
 declare function addToWaitlist(email: string): Promise<void>;
 
-export async function joinWaitlist(request: Request, clientIp: string): Promise<Response> {
-  // before reading anything: an approximate per-IP limit
-  const flooding = await guard.ingress(request, `ip:${clientIp}`);
-  if (flooding) return refusalResponse(flooding);
-
-  // only your own pages post here
-  const elsewhere = guard.checkOrigin(request, ["https://example.com"], { requireHeader: true });
-  if (elsewhere) return refusalResponse(elsewhere);
-
-  // a signup is tiny: refuse anything over 2 KB while it streams
-  const raw = await guard.readCapped(request, 2 * 1024);
-  if (isRefusal(raw)) return refusalResponse(raw);
-
-  const signup = guard.parse(raw, signupSchema, { ...DEFAULT_PAYLOAD_BOUNDS, maxBytes: 2 * 1024 });
+export async function joinWaitlist(request: Request, clientIp: string | null): Promise<Response> {
+  const signup = await guard.accept(request, {
+    clientIp,
+    origins: ["https://example.com"], // only your own pages post here
+    schema: signupSchema,
+    bounds: { maxBytes: 2 * 1024 }, // a signup is tiny: refuse more while it streams
+  });
   if (isRefusal(signup)) return refusalResponse(signup);
 
   // a filled honeypot gets the normal answer, so a bot learns nothing
-  if (signup.website === "") await addToWaitlist(signup.email);
+  if (signup.body.website === "") await addToWaitlist(signup.body.email);
   return Response.json({ status: "received" }, { status: 202 });
 }
 ```
@@ -99,59 +94,134 @@ The client sees `{"error":"unavailable"}` with status 413 for a body that is too
 
 ### 4. Test it
 
-`@makerkit/public-intake/testing` gives you a guard with a fake clock, a limiter you can script and the captured log. Build `Request` objects as a browser would send them:
-
-<!-- snippet:reset -->
+`@makerkit/public-intake/testing` gives you a guard with a fake clock, a limiter you can script and the captured log. `request()` builds a request the way a browser on `https://example.com` sends it:
 
 ```ts
 import { isRefusal } from "@makerkit/public-intake";
 import { createTestPublicIntake } from "@makerkit/public-intake/testing";
 
-const { guard, events, setLimiter } = createTestPublicIntake();
-const request = () =>
-  new Request("https://example.com/waitlist", {
-    method: "POST",
-    headers: { origin: "https://example.com", "content-type": "application/json" },
-    body: JSON.stringify({ email: "ada@example.com", website: "" }),
+const intake = createTestPublicIntake();
+const join = () =>
+  intake.guard.accept(intake.request({ email: "ada@example.com", website: "" }), {
+    clientIp: "203.0.113.7",
+    origins: ["https://example.com"],
+    schema: signupSchema,
   });
 
-setLimiter("denied");
-const refused = await guard.ingress(request(), "ip:203.0.113.7");
+intake.setLimiter("denied");
+const refused = await join();
 // isRefusal(refused) === true
-// events[0] is { level: "warn", outcome: "refused", guard: "ingress", reason: "limit_denied" }
+// intake.events[0] is { level: "warn", outcome: "refused", guard: "ingress", reason: "limit_denied" }
 
-void [isRefusal, refused, events];
+void [isRefusal, refused];
 ```
 
 The [testing recipe](docs/recipes/testing.md) covers expired tokens, limiter outages, oversized and chunked bodies, and asserting that logs never leak input.
 
 ## Accept submissions from other sites
 
-A form embedded on a customer's site posts across origins, and anyone can copy its request. Bind each submission to a token your server issued when the form loaded:
+A form embedded on a customer's site posts across origins, and anyone can copy its request. Bind each submission to a token your server issued when the form loaded. Each form keeps its own list of allowed sites in your database.
 
-1. **Issue a token.** The embedded script fetches its configuration from your server. The response carries a token bound to the tenant, the target being written (a form, a booking page), its version, a fresh session and the page's origin.
-2. **Verify it on submit.** The submission sends the token back. `verifyToken` checks the signature, the expiry and every claim you expect.
-3. **Limit it.** Exact limits per target and per session refuse when the limiter is down, and `spamVerdict` uses the token's issue time to spot submissions faster than a person.
+<!-- snippet:preamble -->
 
-The [embedded forms recipe](docs/recipes/embedded-forms.md) shows the configuration route, CORS preflight, the browser code and the submit route end to end.
+```ts
+type Submission = { token: string; answers: Record<string, string>; website: string };
+declare const submissionSchema: StandardSchemaV1<unknown, Submission>;
 
-## What each guard refuses
+/** An open form: its allowed sites, and a revision that changes on publish. */
+interface Form {
+  id: string;
+  tenantId: string;
+  revision: string;
+  origins: string[];
+}
+declare function findOpenForm(formId: string): Promise<Form | null>;
+```
 
-| Guard         | Refuses                                                                                                          | Status |
-| ------------- | ---------------------------------------------------------------------------------------------------------------- | ------ |
-| `ingress`     | a key over its per-IP limit                                                                                      | 429    |
-| `checkOrigin` | an `Origin` not on the list; with no `Origin`, a `Referer` not on the list; neither, when `requireHeader` is set | 400    |
-| `readCapped`  | a declared `Content-Length` over the cap, before reading; a streamed body over the cap, cancelling the stream    | 413    |
-| `parse`       | invalid UTF-8 or JSON, a payload outside the bounds, a schema rejection, unknown keys                            | 400    |
-| `verifyToken` | a malformed, forged, expired or mismatched token                                                                 | 400    |
-| `consume`     | a key over its limit; when `failClosed` is set, a limiter that is down                                           | 429    |
+The configuration route issues the token. `issue` applies the per-IP limit, looks the form up (`null` is refused like everything else), checks the page's origin against the form's sites, and returns a token bound to that origin, with CORS headers to send it under:
 
-- **One response for every refusal.** `refusalResponse` always answers `{"error":"unavailable"}` with `Cache-Control: no-store`, adding `Retry-After` on a 429. A wrong session, a wrong target, an expired token and a forged token return the same frozen `Refusal`. Only the guard log records the reason. Pass your CORS headers as the second argument: they can't override the content type, caching or `Retry-After`.
+```ts
+import { isRefusal, refusalResponse } from "@makerkit/public-intake";
+
+export async function formConfig(request: Request, formId: string, clientIp: string | null) {
+  const issued = await guard.issue(request, {
+    clientIp,
+    target: () => findOpenForm(formId),
+    origins: (form) => form.origins,
+    claims: (form) => ({ tenant: form.tenantId, target: form.id, version: form.revision }),
+  });
+  if (isRefusal(issued)) return refusalResponse(issued);
+  return Response.json({ token: issued.token }, { headers: issued.headers });
+}
+```
+
+The submit route checks the token against the form as your database has it now, so a token from another form, another site or an older revision is refused:
+
+```ts
+import { isRefusal, refusalResponse } from "@makerkit/public-intake";
+
+declare function saveSubmission(row: {
+  formId: string;
+  session: string;
+  answers: Record<string, string>;
+  held: boolean;
+}): Promise<void>;
+
+export async function submit(request: Request, formId: string, clientIp: string | null) {
+  const intake = await guard.accept(request, {
+    clientIp,
+    target: () => findOpenForm(formId), // after the per-IP limit, before the body is read
+    origins: (form) => form.origins,
+    schema: submissionSchema,
+    token: {
+      from: (body) => body.token,
+      expect: (form) => ({ tenant: form.tenantId, target: form.id, version: form.revision }),
+    },
+    limits: ({ claims }) => [{ key: `session:${claims.session}`, limit: 10, windowSeconds: 60 }],
+  });
+  if (isRefusal(intake)) return refusalResponse(intake); // CORS headers included
+
+  const { body, claims, target: form } = intake;
+  const verdict = guard.spamVerdict(claims, { honeypot: body.website !== "" });
+  if (verdict !== "reject") {
+    await saveSubmission({
+      formId: form.id,
+      session: claims.session,
+      answers: body.answers,
+      held: verdict === "hold",
+    });
+  }
+  return Response.json({ status: "received" }, { status: 202, headers: intake.headers });
+}
+```
+
+The [embedded forms recipe](docs/recipes/embedded-forms.md) adds the CORS preflight, the browser code and idempotent writes.
+
+## What `accept` refuses
+
+| Step         | Refuses                                                                                                                  | Status |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ | ------ |
+| per-IP limit | a client IP over the `ingress` rule (fails open when the limiter is down)                                                | 429    |
+| target       | a `target` lookup that returns `null`                                                                                    | 400    |
+| origin       | an `Origin` not on the list; with no `Origin`, a `Referer` not on the list; neither, unless `requireOriginHeader: false` | 400    |
+| size         | a declared `Content-Length` over `bounds.maxBytes`, before reading; a streamed body over it, cancelling the stream       | 413    |
+| payload      | invalid UTF-8 or JSON, a payload outside the bounds, a schema rejection, unknown keys                                    | 400    |
+| token        | a missing, malformed, forged or expired token, a claim other than `expect`, or a token from another origin               | 400    |
+| limits       | a key over its rule; a limiter that is down, unless the rule sets `failClosed: false`                                    | 429    |
+
+- **One response for every refusal.** `refusalResponse` always answers `{"error":"unavailable"}` with `Cache-Control: no-store`, adding `Retry-After` on a 429. Only the guard log records the reason. `REFUSED` is the same generic refusal, for your own checks.
+- **CORS headers ride on refusals.** Once the target's sites are known, `accept` and `issue` attach `corsHeaders` to every refusal, so the page can read the refusal and fetch a fresh token. Before that (the per-IP limit and an unknown target) a refusal grants no site, so it looks the same as a site that isn't listed.
 - **Origin checks are hygiene, not authentication.** Any client outside a browser can send these headers. When `Origin` is present it decides alone, because browsers send it truthfully on cross-site requests. `Origin: null` and non-web origins such as `blob:` never match. The token is what binds a submission to the page that loaded the form.
+
+Each step is also a method of its own (`ingress`, `checkOrigin`, `readCapped`, `parse`, `verifyToken`, `consume`), for a route that needs a different order. Those return `Refusal | null` or `T | Refusal`, and you attach CORS headers yourself with the second argument of `refusalResponse`.
+
+## CORS
+
+`corsHeaders(request, origins)` echoes the request's `Origin` when it is on the list and always sets `Vary: Origin`. `preflightResponse(request, origins, options?)` answers an `OPTIONS` preflight: 204 with the grant for a listed site, the generic refusal otherwise. It defaults to `POST`, `content-type` and a 600-second cache. Pass an empty list for an unknown or closed target.
 
 ## Payload bounds
 
-`DEFAULT_PAYLOAD_BOUNDS` allows these limits. Spread it to change one, as the waitlist example does with `maxBytes`:
+`accept` merges `bounds` over `DEFAULT_PAYLOAD_BOUNDS`. `maxBytes` caps the streamed body and the parsed payload alike:
 
 | Bound             | Default | Counts                                        |
 | ----------------- | ------- | --------------------------------------------- |
@@ -161,9 +231,9 @@ The [embedded forms recipe](docs/recipes/embedded-forms.md) shows the configurat
 | `maxDepth`        | 6       | nested objects and arrays (`{}` is depth 1)   |
 | `maxArrayItems`   | 256     | items in any one array                        |
 
-The bounds run before your schema, so a validator never walks an oversized value. `parse` is synchronous and refuses a schema that validates asynchronously.
+The bounds run before your schema, so a validator never walks an oversized value. Validation is synchronous, so a schema that validates asynchronously is refused.
 
-`parse` refuses unknown keys even when your schema would strip them. A plain `z.object`, for example, drops unknown keys silently. To do this, every key of every input object must survive into the validated output, which has two consequences:
+Unknown keys are refused even when your schema would strip them. A plain `z.object`, for example, drops unknown keys silently. To do this, every key of every input object must survive into the validated output, which has two consequences:
 
 - A schema that passes unknown keys through (`z.looseObject`) keeps them, so use strict or stripping object schemas.
 - A transform that renames keys is refused.
@@ -172,35 +242,35 @@ The bounds run before your schema, so a validator never walks an oversized value
 
 A token is `base64url(claims).base64url(HMAC-SHA-256)` over the claims with their keys sorted. It carries `tenant`, `target`, `version`, `session` and `origin`, any extra claims you add, and the `iat` and `exp` the guard stamps in epoch milliseconds.
 
-- **Verification.** `verifyToken(token, expect)` checks the signature in constant time, then the expiry against the guard's clock, then every key of `expect`. A key passed as `undefined` is a mismatch, never a wildcard.
+- **Issuing.** `issue` takes the origin from the request and a fresh random `session` unless you pass one. `mintToken` does the same for the session and takes the origin from you, for a page your server renders. Tokens last `tokenTtlSeconds`, 15 minutes by default.
+- **Verification.** `accept` checks the signature in constant time, then the expiry against the guard's clock, then every claim in `expect`, then that the token's origin is the request's. A claim passed as `undefined` is a mismatch, never a wildcard.
 - **Rotation.** Tokens signed with either secret verify, so a rotation doesn't break forms already open in respondents' browsers.
-- **Replay.** A token can be replayed until it expires. Limit each session with `consume` and make writes idempotent.
+- **Replay.** A token can be replayed until it expires. Limit each session and make writes idempotent.
 
 The [tokens recipe](docs/recipes/tokens.md) covers custom claims, choosing a lifetime, rotating secrets and multi-step submissions.
 
 ## Rate limits
 
-`RateLimitPort` is one method your app implements over its own limiter. It answers `"allowed"`, `"denied"` or `"unavailable"`. A thrown error counts as `"unavailable"`.
+`RateLimitPort` is one method your app implements over its own limiter. It answers `"allowed"`, `"denied"` or `"unavailable"`, and a thrown error counts as `"unavailable"`. The library ships no limiter, only `workersRateLimiter`, which adapts Cloudflare Workers rate-limit bindings to the port.
 
-- **`ingress` fails open.** It is the approximate perimeter, and a limiter outage must not take down reads.
-- **`consume` refuses when you pass `failClosed: true`.** Use that for the exact limits that protect a write.
+- **The per-IP limit fails open.** It is the approximate perimeter, and a limiter outage must not take down every form. `accept` keys it with `ipKey(clientIp)`, which groups IPv6 addresses by /64 and gives a missing address one shared key.
+- **`limits` fail closed by default.** They protect a write, so a limiter outage refuses. Set `failClosed: false` on a rule to let it degrade instead.
 - **Fail-open runs** emit a `degraded` warning, so a limiter that has stopped working is visible.
 
-Use the client IP only as a limiter key: the guard never logs a key. A key must be non-empty, so use a shared fallback key when your platform reports no client IP. The [rate-limit recipe](docs/recipes/rate-limits.md) has adapters and guidance on choosing keys.
+The guard never logs a key. `sha256Key(prefix, value)` hashes a value, such as an email address, that your limiter's storage shouldn't hold as it is. The [rate-limit recipe](docs/recipes/rate-limits.md) covers adapters and choosing keys and limits.
 
 ## Spam
 
-`spamVerdict` is a pure function of signals your route measures. It never fingerprints anyone, stores an IP or sets a cookie:
+`guard.spamVerdict(claims, signals)` classifies a submission. It never fingerprints anyone, stores an IP or sets a cookie. It times the submission with the guard's clock, from when the token was issued:
 
 | Signals                                                               | Verdict  |
 | --------------------------------------------------------------------- | -------- |
-| the honeypot field is filled                                          | `reject` |
+| `honeypot`: the hidden field is filled                                | `reject` |
 | under `SPAM_MIN_MS_SINCE_ISSUE` (2,000 ms) since the token was issued | `hold`   |
-| a burst on the target, or duplicate content                           | `hold`   |
-| an interval that is negative, `NaN` or infinite                       | `hold`   |
+| `burst` or `duplicate`, which your route measures                     | `hold`   |
 | none of the above                                                     | `accept` |
 
-Answer a `reject` as if it had been accepted, so a bot learns nothing. Keep `hold` submissions out of your counts until a person reviews them. The [spam recipe](docs/recipes/spam.md) shows how to measure bursts and duplicates and how to run a review queue.
+Answer a `reject` as if it had been accepted, so a bot learns nothing. Keep `hold` submissions out of your counts until a person reviews them. The pure `spamVerdict(signals)` takes the same signals with the interval measured by you. The [spam recipe](docs/recipes/spam.md) shows how to measure bursts and duplicates and how to run a review queue.
 
 ## Logs
 
@@ -217,19 +287,18 @@ Respondent input never throws: it is refused. A wiring mistake throws `PublicInt
 - an empty limiter key
 - invalid claims at mint
 - a clock that returns an invalid date
-- `ingress` called after the body was read
+- a request whose body was already read
 
-`details` never holds the value, so a secret never reaches an error report.
+`details` never holds the value, so a secret never reaches an error report. A `target` lookup, `origins`, `expect` or `limits` function that throws passes its error through.
 
 ```ts
-import { createIntakeGuard, isPublicIntakeError } from "@makerkit/public-intake";
+import { isPublicIntakeError } from "@makerkit/public-intake";
 
 try {
   createIntakeGuard({
     secrets: ["too-short"],
-    tokenTtlSeconds: 900,
     limiter: { consume: async () => "allowed" },
-    ingress: { limit: 30, windowSeconds: 60 },
+    ingress: { limit: 60, windowSeconds: 60 },
     log: () => undefined,
   });
 } catch (error) {
@@ -243,21 +312,22 @@ try {
 
 Start at the top: each recipe builds on the ones before it.
 
-| Recipe                                                    | Covers                                                                                                                        |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [Forms on your own site](docs/recipes/same-site-forms.md) | Contact and waitlist forms, per-address limits, a honeypot, and adding a token to catch instant submissions.                  |
-| [Embedded forms](docs/recipes/embedded-forms.md)          | A form on a customer's site: the configuration route, CORS preflight, browser code, and a submit route with every guard.      |
-| [Rate limits](docs/recipes/rate-limits.md)                | Adapters for a single process, Cloudflare Workers and PostgreSQL; choosing keys; when to fail closed.                         |
-| [Spam](docs/recipes/spam.md)                              | Honeypot markup, burst and duplicate detection, a review queue for held submissions, and adding a challenge.                  |
-| [Tokens and sessions](docs/recipes/tokens.md)             | Custom claims, choosing a lifetime, rotating secrets, multi-step submissions, and idempotent writes under replay.             |
-| [Cloudflare Workers](docs/recipes/cloudflare-workers.md)  | A complete Worker with rate-limit bindings, secrets and CORS.                                                                 |
-| [Testing](docs/recipes/testing.md)                        | Route tests with the fake clock and scripted limiter, oversized and chunked bodies, and asserting that logs never leak input. |
-| [Operations](docs/recipes/operations.md)                  | Metrics and alerts from guard events, secret rotation, and tuning limits from production data.                                |
+| Recipe                                                    | Covers                                                                                                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [Forms on your own site](docs/recipes/same-site-forms.md) | Contact and waitlist forms, a honeypot, per-address limits, and a token to catch instant submissions.                     |
+| [Embedded forms](docs/recipes/embedded-forms.md)          | A form on a customer's site: the configuration route, CORS preflight, browser code, and the submit route.                 |
+| [Rate limits](docs/recipes/rate-limits.md)                | The port, the Cloudflare Workers adapter, adapting another limiter, choosing keys and limits.                             |
+| [Spam](docs/recipes/spam.md)                              | Honeypot markup, burst and duplicate detection, a review queue for held submissions, and adding a challenge.              |
+| [Tokens and sessions](docs/recipes/tokens.md)             | Custom claims, choosing a lifetime, rotating secrets, multi-step submissions, and idempotent writes under replay.         |
+| [Cloudflare Workers](docs/recipes/cloudflare-workers.md)  | A complete Worker with rate-limit bindings, secrets and CORS.                                                             |
+| [Testing](docs/recipes/testing.md)                        | Route tests with the fake clock, scripted limiter and test requests, hostile bodies, and asserting logs never leak input. |
+| [Operations](docs/recipes/operations.md)                  | Metrics and alerts from guard events, secret rotation, and tuning limits from production data.                            |
 
 ## Where this library departs from the Stack conventions
 
-- **Results are `T | Refusal`, not a `{ status }` union.** Every route chains the guards with an early return, and wrapping each success in `{ status: "ok", value }` would add an unwrap to every step. A refusal is deliberately opaque, so a `status` field naming the failed check would leak it. `isRefusal` tells them apart, including across two loaded copies of the package.
+- **Results are `T | Refusal`, not a `{ status }` union.** A refusal is deliberately opaque, so a `status` field naming the failed check would leak it. `isRefusal` tells them apart, including across two loaded copies of the package.
 - **`createIntakeGuard`, not `createPublicIntake`.** It returns a set of request guards, not a tenant-scoped service, so there is no `forTenant`.
+- **No storage and no `./postgres` entry.** Rate limiting is a port. Platform limiters such as Cloudflare's are built for it, and `@makerkit/limits` enforces quotas with a ledger row per admission, which is the wrong cost for throttling floods. So `createTestPublicIntake` scripts the limiter instead of running migrations on PGlite.
 - **Seconds for `tokenTtlSeconds` and `windowSeconds`.** They match `Retry-After` and the period units of platform rate limiters.
-- **`iat` and `exp` are epoch milliseconds, not ISO strings.** They are compact claims inside a signed token, and `spamVerdict` compares milliseconds.
+- **`iat` and `exp` are epoch milliseconds, not ISO strings.** They are compact claims inside a signed token, and the spam verdict compares milliseconds.
 - **The clock defaults to the host clock.** The library has no database to supply one.

@@ -1,12 +1,12 @@
 # Embedded forms
 
-Accept submissions from a form that runs on someone else's site: a survey your customer embeds on their pricing page, a booking widget on a clinic's site, a feedback box in a partner's app. The page and your endpoint live on different origins, so this recipe adds CORS, a per-form origin allowlist and a request token on top of the [same-site setup](same-site-forms.md).
+Accept submissions from a form that runs on someone else's site: a survey your customer embeds on their pricing page, a booking widget on a clinic's site, a feedback box in a partner's app. The page and your endpoint live on different origins, so this recipe adds CORS, a per-form list of allowed sites and a request token on top of the [same-site setup](same-site-forms.md).
 
 The flow has three requests:
 
-1. **Configuration.** The embedded script fetches the form's configuration. Your server checks the page's origin against the form's allowlist and returns a token bound to the form, its current revision, a fresh session and that origin.
-2. **Preflight.** The browser asks whether it may `POST` JSON across origins. Your server answers yes only for the form's origins.
-3. **Submission.** The script posts the answers with the token. Your server runs every guard and writes the submission under the token's session.
+1. **Configuration.** The embedded script fetches the form's configuration. `guard.issue` checks the page's origin against the form's sites and returns a token bound to the form, its current revision, a fresh session and that origin.
+2. **Preflight.** The browser asks whether it may `POST` JSON across origins. `preflightResponse` answers yes only for the form's sites.
+3. **Submission.** The script posts the answers with the token. `guard.accept` runs every guard, and you write the submission under the token's session.
 
 <!-- snippet:lib dom -->
 
@@ -24,7 +24,6 @@ declare const limiter: RateLimitPort;
 
 const guard = createIntakeGuard({
   secrets: [env.INTAKE_TOKEN_SECRET, env.INTAKE_TOKEN_SECRET_PREVIOUS],
-  tokenTtlSeconds: 15 * 60,
   limiter,
   ingress: { limit: 60, windowSeconds: 60 },
   log: (event) => console.warn(JSON.stringify(event)),
@@ -36,17 +35,17 @@ interface EmbeddedForm {
   readonly tenantId: string;
   /** Changes on every publish, so tokens issued for an older revision stop verifying. */
   readonly revision: string;
-  readonly status: "open" | "paused" | "closed";
   /** Bare origins, such as "https://customer.example", stored as `new URL(input).origin`. */
   readonly origins: ReadonlyArray<string>;
 }
 
-declare function findForm(formId: string): Promise<EmbeddedForm | null>;
+/** The form if it exists and is open; `null` for unknown, paused and closed alike. */
+declare function findOpenForm(formId: string): Promise<EmbeddedForm | null>;
 ```
 
-## Store each form's origins
+## Store each form's sites
 
-Each form carries its own allowlist, because each customer embeds it on their own site. Normalize an origin when the customer registers it, so the stored value is exactly what a browser sends:
+Each form carries its own list of allowed sites, because each customer embeds it on their own site. Normalize a site when the customer registers it, so the stored value is exactly what a browser sends:
 
 ```ts
 /** Turns what a customer typed into the origin a browser sends, or null if it isn't one. */
@@ -65,89 +64,54 @@ export function toOrigin(input: string): string | null {
 
 Ask customers for every origin that hosts the form, including `www.` and staging hosts. `https://customer.example` and `https://www.customer.example` are different origins.
 
-## Answer CORS only for the form's origins
-
-The browser lets the embedded script read a response only when it carries `Access-Control-Allow-Origin` with the page's exact origin. Send that header only for an allowed origin, and always send `Vary: Origin` so a cache never serves one site's answer to another:
-
-<!-- snippet:preamble -->
-
-```ts
-/** CORS headers for an allowed origin; an unlisted origin gets no grant. */
-function corsHeaders(request: Request, form: EmbeddedForm | null): Headers {
-  const headers = new Headers({ vary: "Origin" });
-  const origin = request.headers.get("origin");
-  if (form && origin !== null && form.origins.includes(origin)) {
-    headers.set("access-control-allow-origin", origin);
-  }
-  return headers;
-}
-```
-
-The guard's `refusalResponse` takes these headers as its second argument. Send them on refusals too: with them, the script can read the refusal and react; without them, the browser hides the response.
-
 ## Serve the configuration and a token
 
-The configuration route runs the cheap guards, looks up the form and mints a token. Treat an unknown, paused and closed form the same way: answer with the library's generic `REFUSED`, so nobody can probe which form ids exist.
+`issue` runs the per-IP limit, then your `target` lookup, then checks the page's origin, and mints a token bound to that origin with a fresh session. An unknown, paused and closed form all get the generic refusal, so nobody can probe which form ids exist:
 
 ```ts
-import { REFUSED, refusalResponse, requestOrigin } from "@makerkit/public-intake";
+import { isRefusal, refusalResponse } from "@makerkit/public-intake";
 
 export async function formConfig(
   request: Request,
   formId: string,
   clientIp: string | null,
 ): Promise<Response> {
-  const flooding = await guard.ingress(request, clientIp ? `ip:${clientIp}` : "ip:unknown");
-  if (flooding) return refusalResponse(flooding);
-
-  const form = await findForm(formId);
-  const cors = corsHeaders(request, form);
-  if (!form || form.status !== "open") return refusalResponse(REFUSED, cors);
-
-  const elsewhere = guard.checkOrigin(request, form.origins, { requireHeader: true });
-  if (elsewhere) return refusalResponse(elsewhere, cors);
-
-  const token = await guard.mintToken({
-    tenant: form.tenantId,
-    target: form.id,
-    version: form.revision,
-    session: crypto.randomUUID(),
-    // checkOrigin passed with requireHeader, so the request has an origin
-    origin: requestOrigin(request) ?? "",
+  const issued = await guard.issue(request, {
+    clientIp,
+    target: () => findOpenForm(formId),
+    origins: (form) => form.origins,
+    claims: (form) => ({ tenant: form.tenantId, target: form.id, version: form.revision }),
   });
+  if (isRefusal(issued)) return refusalResponse(issued);
 
-  cors.set("cache-control", "no-store");
-  return Response.json({ token, revision: form.revision }, { headers: cors });
+  // headers: CORS for the page's origin, and no-store so no cache shares a session
+  return Response.json(
+    { token: issued.token, revision: issued.claims.version },
+    { headers: issued.headers },
+  );
 }
 ```
-
-`cache-control: no-store` matters: each response carries its own session, and a shared cache must never hand one visitor's token to another.
 
 ## Answer the preflight
 
-A `POST` with `content-type: application/json` is not a "simple" request, so the browser first sends `OPTIONS`. Grant it only to the form's origins, and let the browser cache the grant for a while:
+A `POST` with `content-type: application/json` is not a "simple" request, so the browser first sends `OPTIONS`. `preflightResponse` grants it only to the form's sites. Pass an empty list for a form that isn't open, so the answer is the same as for an unlisted site:
 
 ```ts
-import { REFUSED, refusalResponse } from "@makerkit/public-intake";
+import { preflightResponse } from "@makerkit/public-intake";
 
 export async function submitPreflight(request: Request, formId: string): Promise<Response> {
-  const form = await findForm(formId);
-  const cors = corsHeaders(request, form);
-  if (!form || form.status !== "open" || !cors.has("access-control-allow-origin")) {
-    return refusalResponse(REFUSED);
-  }
-  cors.set("access-control-allow-methods", "POST");
-  cors.set("access-control-allow-headers", "content-type");
-  cors.set("access-control-max-age", "600");
-  return new Response(null, { status: 204, headers: cors });
+  const form = await findOpenForm(formId);
+  return preflightResponse(request, form?.origins ?? []);
 }
 ```
 
-To save the preflight round trip, the script can send the JSON as `content-type: text/plain`, which browsers treat as a simple request. `parse` reads the bytes and ignores the content type. The cost is that any page can then post to you without asking first, so the origin check and the token carry all of the weight. Keep the preflight unless latency on the first submission matters.
+It allows `POST` with a `content-type` header and lets the browser cache the grant for 600 seconds. Pass `{ methods, headers, maxAgeSeconds }` to change that.
+
+To save the preflight round trip, the script can send the JSON as `content-type: text/plain`, which browsers treat as a simple request. The guard reads the bytes and ignores the content type. The cost is that any page can then post to you without asking first, so the origin check and the token carry all of the weight. Keep the preflight unless latency on the first submission matters.
 
 ## Guard the submission
 
-The submit route runs every guard. The token's expectations come from your database, not from the request: the form's tenant, id and current revision, plus the origin the request came from.
+The submit route passes everything to `accept`. The token's expectations come from the form your database returns, not from the request: the form's tenant, id and current revision. `accept` adds the request's origin itself.
 
 <!-- snippet:preamble -->
 
@@ -171,63 +135,33 @@ declare function saveSubmission(o: {
 ```
 
 ```ts
-import {
-  DEFAULT_PAYLOAD_BOUNDS,
-  isRefusal,
-  REFUSED,
-  refusalResponse,
-  requestOrigin,
-  spamVerdict,
-} from "@makerkit/public-intake";
+import { isRefusal, refusalResponse } from "@makerkit/public-intake";
 
 export async function submit(
   request: Request,
   formId: string,
   clientIp: string | null,
 ): Promise<Response> {
-  // 1. before reading the body
-  const flooding = await guard.ingress(request, clientIp ? `ip:${clientIp}` : "ip:unknown");
-  if (flooding) return refusalResponse(flooding);
-
-  // 2. the form must exist, be open and list this origin
-  const form = await findForm(formId);
-  const cors = corsHeaders(request, form);
-  if (!form || form.status !== "open") return refusalResponse(REFUSED, cors);
-  const elsewhere = guard.checkOrigin(request, form.origins, { requireHeader: true });
-  if (elsewhere) return refusalResponse(elsewhere, cors);
-
-  // 3. size, then shape
-  const raw = await guard.readCapped(request, DEFAULT_PAYLOAD_BOUNDS.maxBytes);
-  if (isRefusal(raw)) return refusalResponse(raw, cors);
-  const body = guard.parse(raw, submissionSchema, DEFAULT_PAYLOAD_BOUNDS);
-  if (isRefusal(body)) return refusalResponse(body, cors);
-
-  // 4. a token this server issued, for this form's current revision, on this origin
-  const claims = await guard.verifyToken(body.token, {
-    tenant: form.tenantId,
-    target: form.id,
-    version: form.revision,
-    origin: requestOrigin(request) ?? "",
+  const intake = await guard.accept(request, {
+    clientIp,
+    target: () => findOpenForm(formId),
+    origins: (form) => form.origins,
+    schema: submissionSchema,
+    token: {
+      from: (body) => body.token,
+      expect: (form) => ({ tenant: form.tenantId, target: form.id, version: form.revision }),
+    },
+    // exact limits, keyed by verified values; they refuse while the limiter is down
+    limits: ({ target: form, claims }) => [
+      { key: `form:${form.id}`, limit: 600, windowSeconds: 60 },
+      { key: `session:${claims.session}`, limit: 10, windowSeconds: 60 },
+    ],
   });
-  if (isRefusal(claims)) return refusalResponse(claims, cors);
+  // every refusal from the origin check on carries the CORS headers, so the page can read it
+  if (isRefusal(intake)) return refusalResponse(intake);
 
-  // 5. exact limits: a ceiling for the form, and a few writes per session
-  const limits = [
-    { key: `form:${form.id}`, limit: 600, windowSeconds: 60 * 60 },
-    { key: `session:${claims.session}`, limit: 10, windowSeconds: 15 * 60 },
-  ];
-  for (const rule of limits) {
-    const limited = await guard.consume({ ...rule, failClosed: true });
-    if (limited) return refusalResponse(limited, cors);
-  }
-
-  // 6. spam: reject silently, hold for review, or accept
-  const verdict = spamVerdict({
-    honeypot: body.website !== "",
-    msSinceIssue: Date.now() - claims.iat,
-    burst: false,
-    duplicate: false,
-  });
+  const { body, claims, target: form } = intake;
+  const verdict = guard.spamVerdict(claims, { honeypot: body.website !== "" });
   if (verdict !== "reject") {
     await saveSubmission({
       formId: form.id,
@@ -236,18 +170,18 @@ export async function submit(
       held: verdict === "hold",
     });
   }
-  return Response.json({ status: "received" }, { status: 202, headers: cors });
+  return Response.json({ status: "received" }, { status: 202, headers: intake.headers });
 }
 ```
 
-The [spam recipe](spam.md) fills in `burst` and `duplicate`.
+The [spam recipe](spam.md) adds burst and duplicate signals to `spamVerdict`.
 
-### Why the order matters
+### The order `accept` runs in
 
-- **`ingress` first.** It costs one limiter call and reads nothing. It must run before `readCapped`, and it throws `INVALID_INPUT` if the body was already read.
-- **The form lookup before the body.** An unknown or closed form is refused without reading up to 32 KB.
-- **`parse` before `verifyToken`.** The token lives in the body. Verifying costs an HMAC, which is cheap, but bounds and schema checks are cheaper and reject most junk.
-- **Exact limits after the token.** Their keys come from verified claims, so an attacker can't spread requests across made-up session keys.
+- **The per-IP limit first.** It costs one limiter call and reads nothing.
+- **The form lookup before the body.** An unknown or closed form is refused without reading up to 32 KB, and the lookup runs once: `origins`, `expect` and `limits` all receive the form it returned, and so does the result.
+- **The body before the token.** The token lives in the body. Verifying costs an HMAC, which is cheap, but bounds and schema checks are cheaper and reject most junk.
+- **Exact limits last.** Their keys come from verified claims, so an attacker can't spread requests across made-up session keys.
 
 ### Bind writes to the session
 
