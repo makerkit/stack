@@ -16,7 +16,7 @@ It returns the parsed body and the verified token claims, or a refusal. Every re
 
 The library stores nothing and uses only web platform APIs (Web Crypto, Streams, `Request`, `Response`), so it runs unchanged on Cloudflare Workers, Node, Deno, Bun and in browsers. It defines a rate-limit port and adapts Cloudflare Workers rate-limit bindings to it. It ships no limiter of its own.
 
-Public Intake is not authentication and not a CAPTCHA. It makes anonymous writes expensive to abuse and cheap to reject. It doesn't prove who is writing.
+Public Intake is not authentication and not a CAPTCHA. It makes anonymous writes expensive to abuse and cheap to reject. It doesn't prove who is writing. No single layer makes a public endpoint fully safe: [what it doesn't do](#what-public-intake-doesnt-do) lists the protections you still need from your platform, your app and your operations.
 
 ```sh
 pnpm add @makerkit/public-intake
@@ -214,6 +214,64 @@ The [embedded forms recipe](docs/recipes/embedded-forms.md) adds the CORS prefli
 - **Origin checks are hygiene, not authentication.** Any client outside a browser can send these headers. When `Origin` is present it decides alone, because browsers send it truthfully on cross-site requests. `Origin: null` and non-web origins such as `blob:` never match. The token is what binds a submission to the page that loaded the form.
 
 Each step is also a method of its own (`ingress`, `checkOrigin`, `readCapped`, `parse`, `verifyToken`, `consume`), for a route that needs a different order. Those return `Refusal | null` or `T | Refusal`, and you attach CORS headers yourself with the second argument of `refusalResponse`.
+
+## What Public Intake doesn't do
+
+Public Intake guards one request at a time, inside your handler, with no storage of its own. Everything below sits outside that boundary. Treat the list as a checklist: each item is a gap the library leaves open on purpose, and full protection needs all of them covered by something else. Even then, a determined attacker with real browsers and many addresses can still get some submissions through. The aim is to make that expensive and visible, not impossible.
+
+### At the edge, before your code runs
+
+| Gap                                                | Why the library can't cover it                                                                                                                 | Cover it with                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Network and large HTTP floods (DDoS)               | The per-IP limit runs inside your handler, so every request has already reached you and cost a call to your limiter                            | Your CDN or host's DDoS protection, and WAF rate-limiting rules in front of the route |
+| Blocking known-bad networks                        | The library keys limits by IP but never blocks an address, range or country                                                                    | WAF rules, IP reputation lists, bot management at the edge                            |
+| Slow or oversized requests before the body is read | Slow uploads and huge headers are handled by the server or platform before `accept` runs, and the byte cap applies only once it reads the body | Your server's or proxy's timeouts and header and body limits                          |
+| Transport security                                 | The library never sees TLS                                                                                                                     | HTTPS only, HSTS                                                                      |
+
+### Rate limiting
+
+| Gap                                  | Why the library can't cover it                                                        | Cover it with                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Counting requests                    | `RateLimitPort` is an interface. The library stores no counts                         | Cloudflare rate-limit bindings via `workersRateLimiter`, or your own limiter behind an adapter |
+| Exact or long-window limits          | Cloudflare bindings count per location over 10 or 60 seconds, so they are approximate | A limiter with global counts, if you need exact per-hour or per-day caps                       |
+| Quotas and billing caps per customer | Rate limits throttle abuse. They don't enforce a plan                                 | [`@makerkit/limits`](../limits/README.md) or your own quota checks                             |
+| Trusting the client IP               | `accept` takes whatever `clientIp` you pass                                           | Read it from a header your platform sets (`cf-connecting-ip`), never one the client controls   |
+
+### Bots and spam
+
+| Gap                                 | Why the library can't cover it                                                                                                                    | Cover it with                                                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Proving a person is present         | The spam verdict is a heuristic: a honeypot, timing, and the burst and duplicate signals you measure. Bots driving real browsers pass all of them | A challenge such as Cloudflare Turnstile on targets that bots pursue (see the [spam recipe](docs/recipes/spam.md#add-a-challenge)) |
+| Measuring bursts and duplicates     | `spamVerdict` combines signals but measures only timing                                                                                           | Your route, using your limiter and your stored submissions                                                                         |
+| Content moderation                  | The library checks shape and size, never meaning: links, phishing, abuse and spam text pass                                                       | Moderation, a review queue for held submissions, link scanning                                                                     |
+| Abuse of what a submission triggers | A valid signup can name someone else's email address, and each one you accept can send mail                                                       | Double opt-in, and a limit on mail per recipient address, not only per sender                                                      |
+
+### Identity, tokens and replay
+
+| Gap                                            | Why the library can't cover it                                                        | Cover it with                                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Who is writing                                 | Anonymous by design. A token proves your server served the page, not who filled it in | Sign-in, or email or phone verification, wherever a submission must belong to a person                                              |
+| Single-use tokens                              | A token can be replayed until it expires, from the origin it names                    | Writes keyed by `(target, claims.session)`, a per-session limit, and your own used-token record if one submission per token matters |
+| Cross-site request forgery on signed-in routes | The origin check is hygiene for anonymous writes. It isn't CSRF protection            | `SameSite` cookies and CSRF tokens on any route that acts on a session cookie                                                       |
+| Secret storage and rotation                    | The library takes secrets. It doesn't store, generate or rotate them                  | Your secret store, and the [rotation runbook](docs/recipes/tokens.md#rotate-secrets)                                                |
+
+### The data you keep
+
+| Gap                                   | Why the library can't cover it                                      | Cover it with                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Injection when storing                | The library hands you parsed values and never touches your database | Parameterized queries, and tenant scope derived from server context, never from the body                             |
+| Script injection when showing answers | A validated string can still contain HTML or script                 | Encode on output wherever answers are shown, and a Content Security Policy in your admin views                       |
+| Files                                 | The library parses JSON only                                        | A separate upload path with type and size checks, and malware scanning                                               |
+| Personal data                         | The library never stores or logs answers, but your app does         | Consent, retention limits, deletion on request, encryption at rest                                                   |
+| Who can read and review submissions   | Reading and reviewing happen in your signed-in app                  | Your app's authorization                                                                                             |
+| The embed script itself               | A customer's page runs whatever your script URL serves              | A locked-down build and release process for that script, and subresource integrity where customers can pin a version |
+
+### Operations
+
+| Gap                                    | Why the library can't cover it                              | Cover it with                                                                                                   |
+| -------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Noticing an attack or a broken limiter | The library emits events but sends them nowhere             | A log sink, metrics and the alerts in the [operations recipe](docs/recipes/operations.md#alert-on-what-matters) |
+| Responding to an attack                | The library has no switch to close a form or block a source | A way to pause a form (your `target` lookup returning `null`), and WAF rules you can deploy fast                |
 
 ## CORS
 
