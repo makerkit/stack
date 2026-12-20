@@ -70,6 +70,7 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 | [Shared Inbox](libraries/shared-inbox/README.md)       | Assign conversations, track who owes a reply, and review drafts before sending.                       |
 | [Notifications](libraries/notifications/README.md)     | Save an inbox item and queue email delivery together, using your own sender.                          |
 | [Integrations](libraries/integrations/README.md)       | Deliver signed webhooks, track retries, and recognize repeated inbound deliveries.                    |
+| [Public Intake](libraries/public-intake/README.md)     | Accept anonymous writes from other sites with size caps, signed tokens, rate limits and spam checks.  |
 
 [Stack Kit](libraries/stack-kit/README.md) supplies the shared SQL adapters,
 migrations, error types, clocks, cursors, and test helpers.
@@ -137,6 +138,7 @@ server for tests that need concurrent connections.
 | Approvals       | `@makerkit/approvals/testing`        | `createTestApprovals`                                                |
 | Conversations   | `@makerkit/conversations/testing`    | `createTestConversations`                                            |
 | Shared Inbox    | `@makerkit/shared-inbox/testing`     | `createTestSharedInbox`                                              |
+| Public Intake   | `@makerkit/public-intake/testing`    | `createTestPublicIntake`                                             |
 
 `@makerkit/booking-testing` provides `runConformance` for authors of a Booking adapter.
 

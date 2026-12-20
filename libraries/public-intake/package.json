@@ -1,0 +1,44 @@
+{
+  "name": "@makerkit/public-intake",
+  "version": "1.0.0",
+  "description": "Guards for anonymous, cross-site public writes: size caps, payload bounds, request tokens, origin checks, rate limits and a spam verdict",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/public-intake#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/public-intake"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.mts",
+      "default": "./dist/testing.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run",
+    "api-report": "node ../../tools/standalone-api-report.mjs"
+  },
+  "dependencies": {
+    "@makerkit/stack-kit": "workspace:*",
+    "@standard-schema/spec": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

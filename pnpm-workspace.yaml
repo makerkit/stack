@@ -15,6 +15,7 @@ packages:
   - libraries/limits
   - libraries/notifications
   - libraries/entitlements
+  - libraries/public-intake
   - libraries/integrations
   - libraries/usage-metering
   - libraries/approvals
