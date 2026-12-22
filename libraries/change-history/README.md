@@ -1,5 +1,7 @@
 # Change History
 
+![MakerKit Change History · @makerkit/change-history](../../docs/artwork/change-history/change-history-wide.svg)
+
 `@makerkit/change-history` records every change to a tenant's records once, attributed, ordered and erasable, inside your own PostgreSQL transaction. It is for apps that accept writes from AI assistants, APIs and people:
 
 - **Idempotent writes.** A retry with the same key replays instead of applying twice.
