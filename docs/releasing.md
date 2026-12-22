@@ -48,7 +48,7 @@ The script checks and packs all libraries before staging them in dependency orde
 ### Approve the batch
 
 1. Open **Account settings → Staged Packages** on npmjs.com. Wait for validation to finish. Match the package names, versions, `latest` tags and SHASUMs against the preview. Run `npm stage list` to see pending versions from the terminal.
-2. If **Add to batch** is available, select all 27 Stack packages, review the selection and approve with one 2FA challenge. Otherwise approve each package in dependency order.
+2. If **Add to batch** is available, select all 29 Stack packages, review the selection and approve with one 2FA challenge. Otherwise approve each package in dependency order.
 3. Check each result. A batch can partially succeed. Retry failed approvals on npm and verify the complete set before announcing the release. Install from npm in a fresh app and run the [Forms guide](https://makerkit.dev/docs/stack/intake/forms).
 
 ### Connect GitHub Actions

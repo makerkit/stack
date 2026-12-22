@@ -36,6 +36,10 @@
       "types": "./dist/sql/pglite.d.mts",
       "default": "./dist/sql/pglite.mjs"
     },
+    "./sql/drizzle": {
+      "types": "./dist/sql/drizzle.d.mts",
+      "default": "./dist/sql/drizzle.mjs"
+    },
     "./testing": {
       "types": "./dist/testing.d.mts",
       "default": "./dist/testing.mjs"
@@ -59,16 +63,21 @@
     "@electric-sql/pglite": "catalog:",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
+    "drizzle-orm": "catalog:",
     "pg": "catalog:",
     "postgres": "catalog:"
   },
   "peerDependencies": {
     "@electric-sql/pglite": "catalog:",
+    "drizzle-orm": "catalog:",
     "pg": "catalog:",
     "postgres": "catalog:"
   },
   "peerDependenciesMeta": {
     "@electric-sql/pglite": {
+      "optional": true
+    },
+    "drizzle-orm": {
       "optional": true
     },
     "pg": {
