@@ -1,5 +1,7 @@
 # Makerkit Public Intake
 
+![MakerKit Public Intake · @makerkit/public-intake](../../docs/artwork/public-intake/public-intake-wide.svg)
+
 Accept writes from people who aren't signed in without letting the endpoint be flooded, forged or probed. Typical cases are a waitlist or contact form on your own site, a form embedded on a customer's site, a booking guest page and a feedback widget.
 
 One call, `guard.accept(request, …)`, runs every guard a public write needs, in order:

@@ -134,6 +134,7 @@ jobs:
       - run: vp run -r build
       - run: vp run --filter @makerkit/booking-postgres test:workers
       - run: vp run --filter @makerkit/booking-drizzle test:workers
+      - run: vp run --filter @makerkit/change-history test:workers
 
   build:
     name: Build and API report
@@ -194,6 +195,9 @@ jobs:
         env:
           STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
       - run: pnpm --filter @makerkit/approvals run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/change-history run test:postgres
         env:
           STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
       - run: pnpm --filter @makerkit/conversations run test:postgres

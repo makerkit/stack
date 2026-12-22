@@ -66,6 +66,7 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 | [Limits](libraries/limits/README.md)                   | Enforce an allowance, reserve capacity before work starts, and settle or release it afterward.        |
 | [Usage Metering](libraries/usage-metering/README.md)   | Record usage once per event key, apply corrections, and read totals by UTC day.                       |
 | [Approvals](libraries/approvals/README.md)             | Assign reviewers and keep a decision history for a specific version of a record.                      |
+| [Change History](libraries/change-history/README.md)   | Record each change to a record once, refuse stale edits, confirm actions once and erase text.         |
 | [Conversations](libraries/conversations/README.md)     | Attach ordered discussion threads to records and control who can see each message.                    |
 | [Shared Inbox](libraries/shared-inbox/README.md)       | Assign conversations, track who owes a reply, and review drafts before sending.                       |
 | [Notifications](libraries/notifications/README.md)     | Save an inbox item and queue email delivery together, using your own sender.                          |
@@ -136,6 +137,7 @@ server for tests that need concurrent connections.
 | Usage Metering  | `@makerkit/usage-metering/testing`   | `createTestUsageMeter`                                               |
 | Data Exports    | `@makerkit/data-exports/testing`     | `createTestDataExports`                                              |
 | Approvals       | `@makerkit/approvals/testing`        | `createTestApprovals`                                                |
+| Change History  | `@makerkit/change-history/testing`   | `createTestChangeHistory`, `assertHeadsMatch`                        |
 | Conversations   | `@makerkit/conversations/testing`    | `createTestConversations`                                            |
 | Shared Inbox    | `@makerkit/shared-inbox/testing`     | `createTestSharedInbox`                                              |
 | Public Intake   | `@makerkit/public-intake/testing`    | `createTestPublicIntake`                                             |

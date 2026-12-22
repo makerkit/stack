@@ -12,6 +12,7 @@
       "@makerkit/booking-testing",
       "@makerkit/booking-webhooks",
       "@makerkit/bulk-operations",
+      "@makerkit/change-history",
       "@makerkit/conversations",
       "@makerkit/data-exports",
       "@makerkit/entitlements",

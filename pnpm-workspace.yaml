@@ -19,6 +19,7 @@ packages:
   - libraries/integrations
   - libraries/usage-metering
   - libraries/approvals
+  - libraries/change-history
   - libraries/conversations
   - libraries/data-exports
   - libraries/shared-inbox
