@@ -529,8 +529,11 @@ const fail = (issue: { path: string; reason: string }) => invalidInput(issue.pat
 
 /** Carries an outcome out of a savepoint so that it rolls back what the savepoint wrote. */
 class Rollback<T> extends ChangeHistoryError {
-  constructor(readonly outcome: T) {
+  readonly outcome: T;
+
+  constructor(outcome: T) {
     super("INVALID_INPUT", "Rolled back.");
+    this.outcome = outcome;
   }
 }
 
