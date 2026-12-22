@@ -40,6 +40,8 @@ export function preflightResponse(
   if (!headers.has("access-control-allow-origin")) {
     return refusalResponse(REFUSED, headers);
   }
+  // a preflight has no body for the page to read
+  headers.delete("access-control-expose-headers");
   headers.set("access-control-allow-methods", (o.methods ?? ["POST"]).join(", "));
   headers.set("access-control-allow-headers", (o.headers ?? ["content-type"]).join(", "));
   headers.set("access-control-max-age", String(o.maxAgeSeconds ?? 600));

@@ -537,7 +537,7 @@ describe("review fixes", () => {
   });
 
   it("keeps a default bound when its override is undefined, and rejects a broken one", async () => {
-    const { guard, request } = setup();
+    const { guard, request, events } = setup();
     const long = { token: "", answer: "x".repeat(20_000), website: "" };
 
     const result = await guard.accept(request(long), {
@@ -547,6 +547,7 @@ describe("review fixes", () => {
       bounds: { maxStringLength: undefined } as never,
     });
     expect(isRefusal(result)).toBe(true);
+    expect(events.at(-1)?.reason).toBe("string_too_long");
 
     await expect(
       guard.accept(request(long), {
@@ -598,5 +599,65 @@ describe("review fixes", () => {
     });
 
     expect(isRefusal(result)).toBe(true);
+  });
+});
+
+describe("re-review fixes", () => {
+  const form = { id: "target_1", tenantId: "tenant_1", revision: "1", origins: [TEST_ORIGIN] };
+  const probe = { answer: "" };
+  const elsewhere = "https://evil.example";
+
+  it("throws on broken bounds even for a request the origin check would refuse", async () => {
+    const { guard, request, events } = setup();
+    const req = request(probe, { origin: elsewhere });
+
+    await expect(
+      guard.accept(req, {
+        clientIp: null,
+        origins: [TEST_ORIGIN],
+        schema: submission,
+        bounds: { maxDepth: 1.5 },
+      }),
+    ).rejects.toMatchObject({ details: { path: "bounds.maxDepth" } });
+    expect(req.bodyUsed).toBe(false);
+    expect(events).toEqual([]);
+  });
+
+  it("throws on an incomplete static expect before reading the body", async () => {
+    const { guard, request, events } = setup();
+    const req = request(probe, { origin: elsewhere });
+
+    await expect(
+      guard.accept(req, {
+        clientIp: null,
+        origins: [TEST_ORIGIN],
+        schema: submission,
+        token: { from: (b) => b.token, expect: { tenant: "tenant_1" } as never },
+      }),
+    ).rejects.toMatchObject({ details: { path: "token.expect.target" } });
+    expect(req.bodyUsed).toBe(false);
+    expect(events).toEqual([]);
+  });
+
+  it("treats a target that isn't a function like a missing lookup", async () => {
+    const { guard, request } = setup();
+    const origins = ((f: typeof form) => f.origins) as never;
+
+    await expect(
+      guard.accept(request(probe), {
+        clientIp: null,
+        target: null as never,
+        origins,
+        schema: submission,
+      }),
+    ).rejects.toMatchObject({ details: { path: "origins", reason: "function_without_target" } });
+    await expect(
+      guard.accept(request(probe), {
+        clientIp: null,
+        target: form as never,
+        origins: [TEST_ORIGIN],
+        schema: submission,
+      }),
+    ).rejects.toMatchObject({ details: { path: "target", reason: "not_a_function" } });
   });
 });

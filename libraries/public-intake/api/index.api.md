@@ -98,7 +98,8 @@ export declare const REFUSAL_BODY = "{\"error\":\"unavailable\"}";
 type HeadersInput = ConstructorParameters<typeof Headers>[0];
 /**
  * The response for any refusal. The refusal's own `headers`, then `cors`, are applied first,
- * so they can never replace the content type, caching or `Retry-After`. Every refusal varies on
+ * so they can never replace the content type or caching. `Retry-After` is the guard's alone:
+ * set from a rate-limit refusal, and removed from every other. Every refusal varies on
  * `Origin`, whether or not it carries a CORS grant: a header present on some refusals and not
  * others would tell a prober which targets exist.
  */

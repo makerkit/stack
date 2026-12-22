@@ -353,9 +353,10 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
     if (flooding) {
       return flooding;
     }
-    const target = a.target ? await a.target() : undefined;
+    const lookup = typeof a.target === "function" ? a.target : undefined;
+    const target = lookup ? await lookup() : undefined;
     // `undefined` too: Map.get, Array.find and ORM `findFirst` report a miss that way
-    if (a.target && (target === null || target === undefined)) {
+    if (lookup && (target === null || target === undefined)) {
       return refuse({ guard: "target", reason: "target_unavailable" }, REFUSED);
     }
     return { target, origins: resolve(a.origins, target) };
@@ -371,6 +372,12 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
     if ("token" in a && (typeof a.token !== "object" || a.token === null)) {
       throw invalidInput("token", "not_an_object");
     }
+    // check the route's own wiring before any guard runs, so a miswired route fails on the
+    // first request of any kind, not only on the ones that get past the origin check
+    const bounds = mergeBounds(a.bounds);
+    if (a.token && typeof a.token.expect !== "function") {
+      expectation(a.token.expect);
+    }
     const admitted = await admit(req, a);
     if (isRefusal(admitted)) {
       return admitted;
@@ -384,7 +391,6 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
     if (elsewhere) {
       return fail(elsewhere);
     }
-    const bounds = mergeBounds(a.bounds);
     const raw = await readCapped(req, bounds.maxBytes);
     if (isRefusal(raw)) {
       return fail(raw);
@@ -491,8 +497,11 @@ export function createIntakeGuard(o: IntakeGuardOptions): IntakeGuard {
  * `undefined` and fail on every request, so refuse the wiring up front.
  */
 function assertTargetFunctions(a: Admission<unknown>, options: Record<string, unknown>): void {
-  if (a.target !== undefined) {
+  if (typeof a.target === "function") {
     return;
+  }
+  if (a.target !== undefined && a.target !== null) {
+    throw invalidInput("target", "not_a_function");
   }
   for (const [path, value] of Object.entries(options)) {
     if (typeof value === "function") {

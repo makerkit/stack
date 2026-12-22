@@ -104,6 +104,33 @@ describe("refusal headers", () => {
     );
   });
 
+  it("keeps the grant from a one-shot iterable", () => {
+    const grant = new Headers({ "access-control-allow-origin": "https://example.com" });
+
+    // runtimes accept any iterable of pairs; the type only names arrays, records and Headers
+    const response = refusalResponse(REFUSED, grant.entries() as never);
+
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://example.com");
+  });
+
+  it("keeps Retry-After for the guard: never from a caller, only on a rate limit", () => {
+    expect(refusalResponse(REFUSED, { "retry-after": "0" }).headers.has("retry-after")).toBe(false);
+    const limited = rateLimited(30);
+    expect(refusalResponse(limited, { "retry-after": "0" }).headers.get("retry-after")).toBe("30");
+  });
+
+  it("leaves expose-headers off a preflight", () => {
+    const req = new Request("https://intake.test/submit", {
+      method: "OPTIONS",
+      headers: { origin: "https://example.com" },
+    });
+
+    const response = preflightResponse(req, ["https://example.com"]);
+
+    expect(response.status).toBe(204);
+    expect(response.headers.has("access-control-expose-headers")).toBe(false);
+  });
+
   it("leaves the shared REFUSED untouched", () => {
     withHeaders(REFUSED, new Headers({ "x-a": "1" }));
 

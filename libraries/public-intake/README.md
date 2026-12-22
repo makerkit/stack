@@ -344,8 +344,13 @@ Respondent input never throws: it is refused. A wiring mistake throws `PublicInt
 - a TTL or rate-limit rule that isn't a positive integer
 - an empty limiter key
 - a `token.expect` without `tenant`, `target` and `version`, or a `token` key that is present but `undefined`
-- an `origins`, `expect` or `claims` function without a `target` lookup
+- an `origins`, `expect` or `claims` function without a `target` lookup, or a `target` that isn't a function
 - a payload bound that isn't a non-negative integer (an `undefined` bound keeps its default)
+
+These are checked before any guard runs, so a miswired route fails on its first request. An `expect` function is the exception: it reads the target, so it runs after the body is parsed. If it returns a missing id, say from a `null` column, that one target answers 500 while others answer 400. Keep the ids non-null in your schema.
+
+TypeScript reports an `expect` that leaves out `tenant`, `target` or `version` against the last overload, as "'token' does not exist in type 'AcceptOptions'". Check the three ids first when you see that error.
+
 - invalid claims at mint
 - a clock that returns an invalid date
 - a request whose body was already read
