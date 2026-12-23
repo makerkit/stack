@@ -14,6 +14,8 @@ pnpm --filter @makerkit/entitlements run test:consumer
 node tools/publish-release.mjs
 ```
 
+The pack checks reject unresolved workspace and catalog dependency specifiers and install the candidate archives in a fresh npm project without workspace overrides. The live publisher repeats this check against the exact archives it will upload.
+
 The last command packs the current build into `dist/release` and runs an offline npm dry run for every package in dependency order. To build just the archives, use `pnpm build && pnpm release:pack`. Use [the installation guide](https://makerkit.dev/docs/stack/getting-started/installation#run-from-a-stack-checkout) to try the archives in a fresh app.
 
 ## First publication
@@ -42,6 +44,8 @@ Enable 2FA on your npm account. Check `npm config get @makerkit:registry` and re
 npm login --registry=https://registry.npmjs.org/
 STACK_VERSION=1.0.0 node tools/publish-release.mjs --stage
 ```
+
+Never run `npm publish` or `npm stage publish` directly from a library directory: npm does not resolve pnpm workspace or catalog dependency specifiers when it packs that directory. Use the reviewed release script, which publishes the verified `pnpm pack` archives.
 
 The script checks and packs all libraries before staging them in dependency order. It never approves a release. If an upload stops **before approval**, rerun the same command from the same build. The script skips matching staged versions and stops before uploading if it finds a conflicting checksum, tag or duplicate entry. Inspect the staged versions on npm before resolving a conflict.
 

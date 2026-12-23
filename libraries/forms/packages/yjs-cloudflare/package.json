@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/forms-yjs-cloudflare",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Optional Durable Object rooms for collaborative Forms authoring",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/yjs-cloudflare#readme",
   "license": "MIT",

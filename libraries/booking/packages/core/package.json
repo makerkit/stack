@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/booking-core",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Pure scheduling domain for @makerkit/booking",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/booking/packages/core#readme",
   "license": "MIT",

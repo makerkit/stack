@@ -1,5 +1,14 @@
 # MakerKit Stack changelog
 
+## 1.1.0
+
+- **Public Intake.** Guards for anonymous form submissions and other public writes.
+- **Change History.** Transactional revision history, version checks, change feeds and confirmed writes.
+- **Stack Kit.** Drizzle executor for the node-postgres and postgres.js drivers.
+- **Distribution.** Re-release Public Intake and Change History with resolved npm dependencies. Validate packed manifests and install the release archives in a fresh npm project before upload.
+
+Upgrade all Stack packages you use together to 1.1.0.
+
 ## 1.0.0
 
 Initial release · Prepared 2026-12-17

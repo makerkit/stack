@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/notifications",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tenant-scoped inbox and durable email delivery",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/notifications#readme",
   "license": "MIT",

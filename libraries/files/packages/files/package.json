@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/files",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Private resumable files for TypeScript",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/files/packages/files#readme",
   "license": "MIT",

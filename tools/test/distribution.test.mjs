@@ -5,7 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { release, releaseOptions } from "../publish-release.mjs";
-import { checkEntrypoints } from "../release-pack.mjs";
+import { checkEntrypoints, checkPackedDependencies } from "../release-pack.mjs";
 import { releaseOrder } from "../release-order.mjs";
 import { findFiles, findPublishedManifests } from "../workspace.mjs";
 
@@ -56,6 +56,26 @@ void test("a release refuses missing runtime, declaration or CLI files", () => {
     assert.throws(() => checkEntrypoints(manifest, files), /is missing/);
   }
   checkEntrypoints(manifest, new Set(entries));
+});
+
+void test("packed releases refuse unresolved workspace or catalog dependency versions", () => {
+  for (const group of [
+    "dependencies",
+    "optionalDependencies",
+    "peerDependencies",
+    "devDependencies",
+  ]) {
+    for (const specifier of ["workspace:*", "workspace:^", "catalog:", "catalog:shared"]) {
+      assert.throws(
+        () => checkPackedDependencies({ name: "@makerkit/example", [group]: { dep: specifier } }),
+        /Unresolved dependency specifier/,
+      );
+    }
+  }
+  checkPackedDependencies({
+    name: "@makerkit/example",
+    dependencies: { "@makerkit/stack-kit": "1.1.0", "@standard-schema/spec": "^1.1.0" },
+  });
 });
 
 void test("both live modes require an explicit version and cannot be combined", () => {

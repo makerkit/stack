@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/public-intake",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Guards for anonymous, cross-site public writes: size caps, payload bounds, request tokens, origin checks, rate limits and a spam verdict",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/public-intake#readme",
   "license": "MIT",

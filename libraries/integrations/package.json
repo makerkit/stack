@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/integrations",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tenant-scoped subscriptions and durable outbound webhooks",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/integrations#readme",
   "license": "MIT",

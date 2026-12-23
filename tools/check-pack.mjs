@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { publint } from "publint";
 import { formatMessage } from "publint/utils";
 import { parseAllDocuments } from "yaml";
-import { pack } from "./release-pack.mjs";
+import { checkNpmConsumer, pack } from "./release-pack.mjs";
 import { findPublishedManifests, readJson } from "./workspace.mjs";
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -508,6 +508,9 @@ try {
       failures++;
     }
   }
+  checkNpmConsumer(
+    packages.map(({ name, manifest, tarball }) => ({ name, version: manifest.version, tarball })),
+  );
   for (const problem of compileConsumer(consumer, packages)) {
     console.error(`check-pack: consumer ${problem}`);
     failures++;

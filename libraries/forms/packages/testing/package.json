@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/forms-testing",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "In-process PostgreSQL (PGlite) Forms service for consumer unit tests",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/testing#readme",
   "license": "MIT",

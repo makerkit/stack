@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/bulk-operations",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Durable PostgreSQL bulk operations with reviewed selections and resumable batches",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/bulk-operations/packages/bulk-operations#readme",
   "license": "MIT",

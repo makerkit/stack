@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { packRelease } from "./release-pack.mjs";
+import { checkNpmConsumer, packRelease } from "./release-pack.mjs";
 
 // A legacy scoped mapping takes precedence over npm's default registry.
 const registry = [
@@ -94,5 +94,7 @@ export function release(archives, { stage, dryRun }, run = npm) {
 if (import.meta.main) {
   const options = releaseOptions(process.argv.slice(2), process.env.STACK_VERSION);
   await import("./package-policy.mjs");
-  release(packRelease("dist/release"), options);
+  const archives = packRelease("dist/release");
+  if (!options.dryRun) checkNpmConsumer(archives);
+  release(archives, options);
 }

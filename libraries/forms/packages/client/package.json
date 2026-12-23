@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/forms-client",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Headless browser sessions for Makerkit Forms",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/client#readme",
   "license": "MIT",

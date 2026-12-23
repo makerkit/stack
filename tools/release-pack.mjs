@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { findPublishedManifests, readJson } from "./workspace.mjs";
 import { releaseOrder } from "./release-order.mjs";
@@ -17,6 +18,55 @@ export function checkEntrypoints(manifest, files) {
   }
   check(manifest.exports);
   check(manifest.bin);
+}
+
+// A workspace install can resolve these protocols, but npm consumers cannot.
+// Check the packed manifest, not the source manifest (pnpm pack resolves them).
+export function checkPackedDependencies(manifest) {
+  for (const group of [
+    "dependencies",
+    "optionalDependencies",
+    "peerDependencies",
+    "devDependencies",
+  ]) {
+    for (const [name, specifier] of Object.entries(manifest[group] ?? {})) {
+      if (/^(workspace:|catalog:)/.test(specifier)) {
+        throw new Error(
+          `Unresolved dependency specifier in ${manifest.name}: ${group}.${name} = ${specifier}`,
+        );
+      }
+    }
+  }
+}
+
+// No workspace, overrides, or lockfile: test what an npm consumer will resolve.
+// Install the full release together so unpublished internal versions resolve to the tarballs.
+export function checkNpmConsumer(archives) {
+  const directory = mkdtempSync(join(tmpdir(), "stack-npm-consumer-"));
+  try {
+    writeFileSync(join(directory, "package.json"), JSON.stringify({ private: true }));
+    execFileSync(
+      "npm",
+      [
+        "install",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "--registry=https://registry.npmjs.org/",
+        "--@makerkit:registry=https://registry.npmjs.org/",
+        ...archives.map(({ tarball }) => resolve(tarball)),
+      ],
+      { cwd: directory, stdio: "inherit" },
+    );
+    for (const { name, version } of archives) {
+      const installed = readJson(join(directory, "node_modules", name, "package.json"));
+      if (installed.version !== version)
+        throw new Error(`npm consumer installed the wrong version of ${name}`);
+    }
+    console.log(`Fresh npm consumer installed ${archives.length} packed packages.`);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 export function pack(packageDir, destination, manifest) {
@@ -38,6 +88,7 @@ export function pack(packageDir, destination, manifest) {
   ) {
     throw new Error("Unexpected package identity or license in " + filename);
   }
+  checkPackedDependencies(packed);
   const files = execFileSync("tar", ["-tf", tarball], { encoding: "utf8" });
   checkEntrypoints(packed, new Set(files.split("\n")));
   return tarball;

@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/approvals",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tenant-scoped approval requests and decisions",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/approvals#readme",
   "license": "MIT",

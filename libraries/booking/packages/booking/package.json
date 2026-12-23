@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/booking",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Booking services, adapter contract and memory adapter",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/booking/packages/booking#readme",
   "license": "MIT",

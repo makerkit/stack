@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/forms-yjs",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Collaborative form authoring with Yjs documents",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/yjs#readme",
   "license": "MIT",
