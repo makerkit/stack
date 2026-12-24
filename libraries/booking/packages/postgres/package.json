@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/booking-postgres",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "PostgreSQL adapter for @makerkit/booking",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/booking/packages/postgres#readme",
   "license": "MIT",

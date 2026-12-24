@@ -57,6 +57,22 @@ pnpm add -D @electric-sql/pglite
 
 With Drizzle, add `@makerkit/booking-drizzle` and `drizzle-orm` as well.
 
+## Upgrade to Booking 1.1.0
+
+Upgrade the Booking packages your app uses together, including the PostgreSQL
+or Drizzle adapter. The database schema stays at version 1. Stack Kit and Forms
+have their own releases.
+
+Ordinary calls keep their existing rules. After checking staff permissions in
+your app, use [`client.staff()`](#book-a-walk-in-and-correct-its-time) for a
+walk-in or [replace hours for one visit](packages/booking/README.md#server-scheduling-options).
+In a transaction use `tx.staff()` on the callback client. If a test double
+implements the full `BookingClient` interface, add `staff()` or use the memory adapter.
+
+With an injected PostgreSQL adapter clock, manual writes need a transactional
+executor such as `fromPg(pool)` to check the end time after a lock wait.
+[Database time](packages/postgres/README.md#the-adapter-clock) also works with query-only executors.
+
 ## First booking in 5 calls
 
 `createTestBooking()` runs Booking's real PostgreSQL migrations on an in-process
@@ -671,9 +687,9 @@ with `IDEMPOTENCY_KEY_REUSED`.
 
 ### Reschedule or cancel a booking
 
-`bookings.reschedule` moves a confirmed booking to a new start and keeps its ID,
+By default, `bookings.reschedule` moves a confirmed booking to a new start and keeps its ID,
 duration, seats and resources. `bookings.cancel` releases a held, pending or
-confirmed booking. By default both require a future start. At or after the start they fail
+confirmed booking. Ordinary calls require a future start. At or after the start they fail
 with `INVALID_TRANSITION` and `details.reason: "booking_started"`.
 
 Bookings carry a `version`. Pass the version you last showed the user as

@@ -192,6 +192,37 @@ Construct options on the server and pass them as the second argument alongside `
 | `policy`              | `list` and `check` on availability, `listForReschedule`, `create`, `reschedule` | Replace hours or duration for this call. Use the same policy on preview and write.                      |
 | `placement: "manual"` | `availability.check`, `bookings.create`, `bookings.reschedule`                  | Skip notice, booking window, grid and hours for a specific start. Lists always use scheduled placement. |
 
+For example, the clinic opens on Monday evening for longer consultations. Use the same server-owned options to find a time, check the selection and book it. Only the write reserves the slot.
+
+```ts
+const staff = tenant.staff();
+const evening = {
+  policy: {
+    durationMinutes: 45,
+    schedule: {
+      timeZone: "UTC",
+      rules: [],
+      overrides: [{ date: visitDate, intervals: [{ start: "18:00", end: "20:00" }] }],
+    },
+  },
+};
+const { slots: eveningSlots } = await staff.availability.list(
+  { bookingTypeId: bookingType.id, dates: { from: visitDate, to: visitDate, timeZone: "UTC" } },
+  evening,
+);
+const selected = eveningSlots[0];
+if (!selected) throw new Error("No evening slots available");
+const consultation = { bookingTypeId: bookingType.id, startsAt: selected.startsAt };
+const check = await staff.availability.check(consultation, evening);
+if (!check.available) throw new Error("Refresh the evening slots");
+const eveningVisit = await staff.bookings.create(
+  { ...consultation, idempotencyKey: "evening-visit-17" },
+  evening,
+);
+```
+
+Keep the selected start and idempotency key for retries. The requested duration, manual placement and `allowStarted: true` affect request identity. Hours can change between retries without creating another visit.
+
 Supply one `policy.schedule` for all assigned resources or a `policy.schedules` map keyed by resource ID. Each value has `timeZone`, `rules` and optional `overrides`. Omitting overrides clears exceptions for this call. The map must cover every candidate, including every active host in an unpinned round-robin pool. A pinned search or move needs only the selected resources. Stored schedules must still exist. Booking rechecks their versions on write. The host is responsible for freshness of externally supplied hours.
 
 `policy.durationMinutes` sets the length in whole minutes from 1 to 527,040. The slot interval stays unchanged. A move within the same booking type defaults to the booked length. A transfer must preserve it. The first argument's `durationMinutes` only asserts that the length matches.

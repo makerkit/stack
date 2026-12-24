@@ -17,7 +17,7 @@ afterEach(() => {
 
 it("keeps every README TypeScript example in this compiled test", () => {
   const examples = [...readme.matchAll(/```ts\n([\s\S]*?)\n```/g)];
-  expect(examples).toHaveLength(11);
+  expect(examples).toHaveLength(12);
 
   for (const example of examples) {
     const snippet = example[1]!;
@@ -105,6 +105,42 @@ it("runs every README example against memory with aligned service and adapter cl
     bookingTypeId: bookingType.id,
     range: { from: nextMonday.toISOString(), to: followingDay.toISOString() },
   });
+
+  const staff = tenant.staff();
+  const evening = {
+    policy: {
+      durationMinutes: 45,
+      schedule: {
+        timeZone: "UTC",
+        rules: [],
+        overrides: [{ date: visitDate, intervals: [{ start: "18:00", end: "20:00" }] }],
+      },
+    },
+  };
+  const { slots: eveningSlots } = await staff.availability.list(
+    { bookingTypeId: bookingType.id, dates: { from: visitDate, to: visitDate, timeZone: "UTC" } },
+    evening,
+  );
+  const selected = eveningSlots[0];
+  if (!selected) throw new Error("No evening slots available");
+  const consultation = { bookingTypeId: bookingType.id, startsAt: selected.startsAt };
+  const check = await staff.availability.check(consultation, evening);
+  if (!check.available) throw new Error("Refresh the evening slots");
+  const eveningVisit = await staff.bookings.create(
+    { ...consultation, idempotencyKey: "evening-visit-17" },
+    evening,
+  );
+
+  expect(eveningVisit.startsAt).toBe(visitDate + "T18:00:00.000Z");
+  expect(eveningVisit.endsAt).toBe(visitDate + "T18:45:00.000Z");
+  expect(
+    (
+      await tenant.availability.list({
+        bookingTypeId: bookingType.id,
+        dates: { from: visitDate, to: visitDate, timeZone: "UTC" },
+      })
+    ).slots,
+  ).toEqual(slots);
 
   const request = {
     bookingTypeId: bookingType.id,
@@ -225,7 +261,8 @@ it("runs every README example against memory with aligned service and adapter cl
   expect(moved.id).toBe(created.id);
   expect(cancelled.status).toBe("cancelled");
   expect(replayed).toEqual(cancelled);
-  expect(page.items).toEqual([cancelled]);
+  expect(page.items).toHaveLength(2);
+  expect(page.items).toEqual(expect.arrayContaining([cancelled, eveningVisit]));
   expect(history.events.map((event) => event.type).sort()).toEqual([
     "cancelled",
     "created",
