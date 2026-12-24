@@ -98,10 +98,7 @@ void test("package arguments specify the exact release without an environment va
     dryRun: true,
     selection,
   });
-  assert.throws(
-    () => releaseOptions(["--publish", "@makerkit/core@1.0.0"], selection),
-    /not both/,
-  );
+  assert.throws(() => releaseOptions(["--publish", "@makerkit/core@1.0.0"], selection), /not both/);
 });
 
 const first = { name: "@makerkit/core", version: "1.0.0", tarball: "LICENSE" };
