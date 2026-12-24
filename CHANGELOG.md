@@ -4,11 +4,13 @@
 
 - **Public Intake.** Guards for anonymous form submissions and other public writes.
 - **Change History.** Transactional revision history, version checks, change feeds and confirmed writes.
-- **Stack Kit.** Drizzle executor for the node-postgres and postgres.js drivers.
+- **Stack Kit.** Drizzle executor for node-postgres, postgres.js and PGlite. Use `renderSql` with `statementSeparator` for Drizzle migration files.
+- **Conversations.** Optional [staff message metadata](libraries/conversations/README.md#staff-message-metadata) with atomic updates and a separate migration set.
 - **Distribution.** Re-release Public Intake and Change History with resolved npm dependencies. Validate packed manifests and install the release archives in a fresh npm project before upload.
 
 Upgrade `@makerkit/public-intake` and `@makerkit/change-history` to 1.1.0 if you use them.
-Upgrade `@makerkit/stack-kit` for the Drizzle executor. All other packages remain at 1.0.0.
+Upgrade `@makerkit/stack-kit` for Drizzle support and `@makerkit/conversations` for message
+metadata. All other packages remain at 1.0.0.
 Booking and Forms each keep a shared version within their family.
 
 ## 1.0.0

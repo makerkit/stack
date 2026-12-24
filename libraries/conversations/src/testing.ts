@@ -3,12 +3,14 @@ import type { TransactionalSqlExecutor } from "@makerkit/stack-kit/sql";
 import { createTestDatabase } from "@makerkit/stack-kit/testing";
 import { createConversations } from "./index.ts";
 import type { ConversationsOptions, ConversationsService, ConversationsStore } from "./index.ts";
-import { migrations, postgresConversationsStore } from "./postgres.ts";
+import { messageMetadataMigrations, migrations, postgresConversationsStore } from "./postgres.ts";
 
 export type TestConversationsOptions = {
   /** Defaults to granting `staff` to every actor. */
   authorize?: ConversationsOptions["authorize"];
   clock?: Clock;
+  /** Install and enable optional staff message metadata. */
+  messageMetadata?: boolean;
   /** Defaults to `conversations`. */
   schema?: string;
 };
@@ -29,14 +31,13 @@ export async function createTestConversations(
   options: TestConversationsOptions = {},
 ): Promise<TestConversations> {
   const schema = options.schema;
+  const target = schema === undefined ? {} : { schema };
+  const messageMetadata = options.messageMetadata === true;
   const database = await createTestDatabase({
-    migrations,
-    ...(schema === undefined ? {} : { schema }),
+    migrations: messageMetadata ? [migrations, messageMetadataMigrations] : migrations,
+    ...target,
   });
-  const store = postgresConversationsStore(
-    database.executor,
-    schema === undefined ? {} : { schema },
-  );
+  const store = postgresConversationsStore(database.executor, { ...target, messageMetadata });
   const conversations = createConversations({
     store,
     authorize: options.authorize ?? (() => "staff"),

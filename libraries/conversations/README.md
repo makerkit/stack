@@ -69,6 +69,7 @@ The `authorize` hook receives `{ actor, operation, conversationId, resource, tx 
 | `create`         | `create`                                         | `staff` creates the conversation                                                    |
 | `append`         | `append`                                         | `staff` posts any message; `participant` posts `shared` messages only               |
 | `guarded_append` | `append` with `expectedRevision`, after `append` | `staff` only                                                                        |
+| `patch_metadata` | `patchMessageMetadata`                           | `staff` patches one message when metadata is enabled                                |
 | `read`           | `page`, `message`, `resource`, `revision`        | `staff` reads everything; `participant` reads shared messages and the resource only |
 | `context`        | `publicContext`                                  | `staff` only                                                                        |
 
@@ -107,7 +108,7 @@ async function authorizeConversation({
 | `append` | `stale`          | `expectedRevision` was passed and the conversation has moved past it                                     |
 | `append` | `invalid_parent` | `replyTo` names a message that is not in the conversation, or a shared message replies to a private note |
 
-Following the Stack conventions, reads (`message`, `resource`, `revision`, `page`, `publicContext`) return `null` and commands (`create`, `append`) throw `ConversationsError` with code `NOT_FOUND` when the conversation does not exist or `authorize` refuses, so callers cannot tell the two apart. A participant who posts a `staff` message gets the same `NOT_FOUND`.
+Following the Stack conventions, reads (`message`, `resource`, `revision`, `page`, `publicContext`) return `null` and commands (`create`, `append`, `patchMessageMetadata`) throw `ConversationsError` with code `NOT_FOUND` when the conversation does not exist or `authorize` refuses, so callers cannot tell the two apart. A participant who posts a `staff` message gets the same `NOT_FOUND`.
 
 Each append takes an idempotency `key`. Reuse the same key for a retry. A body is plain text of at most 32,000 UTF-16 code units and cannot be blank.
 
@@ -182,6 +183,60 @@ if (parent && record && revision !== null) {
 
 Lists take `{ cursor?, limit? }` (1–100, default 50) and return `{ items, nextCursor }`. Cursors are opaque; one that refers to a message the reader cannot see returns no messages. Message `createdAt` values are ISO 8601 UTC strings. Pass `clock` to `createConversations` to stamp them from your own clock; the database clock is the default.
 
+## Staff message metadata
+
+To attach a transcript or handover reason after a message arrives, apply the optional
+migration set after the base migrations in the same schema. Then enable staff metadata
+on the store. Existing messages start with `{}`. Older callers can still append and read
+messages without selecting the new column.
+
+```ts
+import { createConversations } from "@makerkit/conversations";
+import {
+  messageMetadataMigrations,
+  migrations,
+  postgresConversationsStore,
+} from "@makerkit/conversations/postgres";
+import { migrate } from "@makerkit/stack-kit/sql";
+import { fromPg } from "@makerkit/stack-kit/sql/pg";
+
+const executor = fromPg(pool);
+await migrate({ executor, migrations });
+await migrate({ executor, migrations: messageMetadataMigrations });
+const support = createConversations({
+  store: postgresConversationsStore(executor, { messageMetadata: true }),
+  authorize: authorizeConversation,
+}).forTenant(tenantId);
+
+const staff = { conversationId: "work-order/42", actorId: "user_1" };
+await support.create(staff, { type: "work-order", id: "42" });
+const recording = await support.append({
+  ...staff,
+  key: "recording:42",
+  visibility: "shared",
+  body: "Voice message",
+});
+if (recording.status === "appended" || recording.status === "duplicate") {
+  await support.patchMessageMetadata(staff, recording.messageId, {
+    mediaKind: "voice",
+    transcript: "The pump is making a noise.",
+  });
+  const message = await support.message(staff, recording.messageId);
+  const transcript = message?.metadata?.transcript;
+}
+```
+
+Grant `staff` for `patch_metadata` to allow writes. Staff with `read` access see `metadata`
+on `message` and `page`. Participant reads and `publicContext` always omit it, even for a
+shared message. A missing message or refused patch throws `NOT_FOUND`. Calling the method
+on a store without metadata support throws `INVALID_INPUT` for authorized staff.
+
+Each patch is a JSON object up to 64 levels deep. PostgreSQL merges top-level keys in one
+update. Concurrent patches preserve unrelated keys. The last write to a key replaces its
+whole value, including nested objects. `null` stores JSON null. Patches leave message
+order, revision and append retries unchanged. To roll back the feature, disable the store
+option and leave the column in place.
+
 ## Transactions and locks
 
 The store opens its own transaction per call. To join a host transaction, pass the transaction-bound executor to `inTransaction`:
@@ -206,7 +261,7 @@ await executor.transaction(async (tx) => {
 });
 ```
 
-Appends authorize with the conversation row locked, so an assignment or policy change that takes the same lock before revoking access is serialized with the write. That needs READ COMMITTED: appends throw `UNSUPPORTED_ISOLATION` under any other isolation level. `lockForWrite` is the trusted composition entry point and skips authorization. Take it before locking rows of a library composed on top; Shared Inbox ships its own `lockForWrite` that takes both locks in order.
+Appends and metadata patches authorize with the conversation row locked, so an assignment or policy change that takes the same lock before revoking access is serialized with the write. That needs READ COMMITTED: both throw `UNSUPPORTED_ISOLATION` under any other isolation level. `lockForWrite` is the trusted composition entry point and skips authorization. Take it before locking rows of a library composed on top; Shared Inbox ships its own `lockForWrite` that takes both locks in order.
 
 Pass the executor from the transaction callback. The PostgreSQL store refuses a root or autocommit executor with `TRANSACTION_REQUIRED`. Wrappers must forward `[sqlSession]` from `@makerkit/stack-kit/sql` and the driver's `savepoint` method when present. Calls sharing that token queue their storage operations with `runOnSession`. Await each operation before issuing unrelated SQL on the same connection.
 
@@ -271,7 +326,7 @@ Expected refusals throw `ConversationsError`. Test for a code with `isConversati
 | `NOT_FOUND`             | A command's conversation does not exist or `authorize` refused; reads return `null` instead |
 | `INVALID_INPUT`         | An argument failed validation; `details: { path, reason }`                                  |
 | `TRANSACTION_REQUIRED`  | `inTransaction` received an executor that is not inside a transaction                       |
-| `UNSUPPORTED_ISOLATION` | An append ran in a transaction that is not READ COMMITTED                                   |
+| `UNSUPPORTED_ISOLATION` | An append or metadata patch ran outside READ COMMITTED                                      |
 
 IDs follow the shared Stack rule: 1–255 UTF-16 code units without control characters.
 
@@ -288,7 +343,7 @@ await thread.create({ conversationId: "c1", actorId: "agent" }, { type: "case", 
 await close();
 ```
 
-The authorizer grants `staff` to everyone unless you pass `authorize`. The helper also accepts `clock` and `schema`, and its result carries the `executor` for joined transactions. PGlite is a single session, so prove concurrency on PostgreSQL.
+The authorizer grants `staff` to everyone unless you pass `authorize`. The helper also accepts `clock`, `schema` and `messageMetadata: true`, and its result carries the `executor` for joined transactions. PGlite is a single session, so prove concurrency on PostgreSQL.
 
 ## Development
 

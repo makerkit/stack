@@ -358,6 +358,9 @@ export declare function checkSchema(options: MigrationTarget & {
  * the caller's transaction early. Run statement by statement in autocommit (`psql`
  * without `-1`), it raises `UNSUPPORTED_ISOLATION` before any DDL.
  */
-export declare function renderSql(options: MigrationTarget): Promise<string>;
+export declare function renderSql(options: MigrationTarget & {
+  /** Marker on its own line between top-level statements, e.g. Drizzle's `--> statement-breakpoint`. */
+  readonly statementSeparator?: string;
+}): Promise<string>;
 export type { MigrateOptions, MigrateResult, Migration, MigrationInfo, MigrationPlan, MigrationReference, MigrationSet, MigrationTarget, SchemaCheck, SqlExecutor, SqlQuery, TransactionalSqlExecutor };
 ```

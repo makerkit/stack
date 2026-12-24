@@ -295,9 +295,9 @@ await db.transaction(async (tx) => {
   none: `$1::text IS NULL OR name = $1`.
 - Driver errors reach you unwrapped, with their SQLSTATE `code`, rather than as Drizzle's
   `DrizzleQueryError`, whose message would carry the parameter values.
-- Drizzle's PGlite driver runs one statement per call, which Stack's helpers and migrations
-  need more than, so `fromDrizzle` refuses it with `INVALID_INPUT`. Use `fromPGlite` on the
-  PGlite database instead.
+- Pass a Drizzle PGlite database or its transaction to `fromDrizzle`. Parameterless scripts
+  use PGlite's `exec` on the active client, bypassing Drizzle's prepared statements and logger.
+  Inside a transaction use the callback's transaction only. PGlite has one session.
 
 ### Transactions and savepoints
 
@@ -490,6 +490,12 @@ const script = await renderSql({ migrations });
   control of its own. Run statement by statement in autocommit, it raises `UNSUPPORTED_ISOLATION`
   before any DDL. It raises SQLSTATE `P0001` with the error code as `DETAIL`, and restores the
   caller's `search_path`.
+- For a custom Drizzle migration file, use
+  `await renderSql({ migrations, statementSeparator: "--> statement-breakpoint" })`.
+  Write the returned SQL to the file Drizzle registered in its journal. The marker goes on
+  its own line between top-level statements. Semicolons inside functions and migration
+  bodies stay intact. Use a trusted, nonempty marker absent from the script. Run all
+  statements in the same transaction.
 
 ## Testing
 

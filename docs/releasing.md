@@ -36,10 +36,10 @@ pnpm --filter @makerkit/entitlements run test:consumer
 ```
 
 The 1.1.0 release already includes its version changes. Skip the version step for this
-release. Preview its three archives with the following commands.
+release. Preview its four archives with the following commands.
 
 ```sh
-export STACK_RELEASE='@makerkit/stack-kit@1.1.0 @makerkit/change-history@1.1.0 @makerkit/public-intake@1.1.0'
+export STACK_RELEASE='@makerkit/stack-kit@1.1.0 @makerkit/change-history@1.1.0 @makerkit/conversations@1.1.0 @makerkit/public-intake@1.1.0'
 node tools/publish-release.mjs --dry-run
 ```
 

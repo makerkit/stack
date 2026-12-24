@@ -177,7 +177,9 @@ async function run(
   database: DrizzleExecutable,
   text: string,
   params: readonly unknown[],
+  pglite?: BatchClient,
 ): Promise<unknown[]> {
+  if (pglite && params.length === 0) return rowsOf(await pglite.exec(text));
   const statement = statementOf(text, params);
   try {
     return rowsOf(await execute(database, statement));
@@ -248,9 +250,10 @@ function driverSavepointExecutor(
 }
 
 function transactionScope(tx: DrizzleTransaction): ScopedExecutor {
-  const session = sessionToken(tx);
+  const pglite = batchClient(tx);
+  const session = sessionToken(pglite ?? tx);
   if (usesDriverSavepoints(tx)) return driverSavepointExecutor(tx, session);
-  return scopedExecutor((text, params) => run(tx, text, params), session);
+  return scopedExecutor((text, params) => run(tx, text, params, pglite), session);
 }
 
 /** The Drizzle entity kind of a database or transaction, such as `"NodePgTransaction"`. */
@@ -258,9 +261,20 @@ function kindOf(source: object): unknown {
   return (source.constructor as { [entityKind]?: unknown } | undefined)?.[entityKind];
 }
 
-// Drizzle's PGlite driver runs every statement as a prepared statement, one per call. Stack's
-// SQL helpers and migrations send several statements in one call, so it cannot carry them.
-const singleStatementKinds = new Set(["PgliteDatabase", "PgliteTransaction"]);
+interface BatchClient {
+  exec(text: string): Promise<unknown>;
+}
+
+// Drizzle prepares one statement at a time. PGlite's simple protocol accepts a whole
+// script. Inside a transaction only the session's client can execute it on that transaction.
+function batchClient(source: DrizzleExecutable): BatchClient | undefined {
+  const kind = kindOf(source);
+  if (kind !== "PgliteDatabase" && kind !== "PgliteTransaction") return undefined;
+  const driver = source as { $client?: BatchClient; session?: { client?: BatchClient } };
+  const client = kind === "PgliteDatabase" ? driver.$client : driver.session?.client;
+  if (typeof client?.exec !== "function") throw invalidInput("database", "unsupported_driver");
+  return client;
+}
 
 function isTransaction(source: DrizzleDatabase | DrizzleTransaction): source is DrizzleTransaction {
   return typeof (source as Partial<DrizzleTransaction>).rollback === "function";
@@ -286,10 +300,8 @@ function isTransaction(source: DrizzleDatabase | DrizzleTransaction): source is 
  * cast a reused placeholder that has no context, as in `$1::text IS NULL`. Without
  * parameters the text goes as is, so it may hold several statements.
  *
- * Supports Drizzle's node-postgres and postgres.js drivers, which also serve Cloudflare
- * Hyperdrive. Drizzle's PGlite driver runs one statement per call, which Stack's helpers
- * and migrations need more than, so it is refused with `INVALID_INPUT`: wrap the PGlite
- * database with `fromPGlite` instead.
+ * Supports Drizzle's node-postgres, postgres.js and PGlite drivers. PGlite runs
+ * parameterless SQL through its database or transaction client's simple protocol.
  *
  * @example
  * ```ts
@@ -303,14 +315,13 @@ export function fromDrizzle(database: DrizzleDatabase): TransactionalSqlExecutor
 export function fromDrizzle(
   source: DrizzleDatabase | DrizzleTransaction,
 ): SqlExecutor | TransactionalSqlExecutor {
-  if (singleStatementKinds.has(kindOf(source) as string)) {
-    throw invalidInput("database", "unsupported_driver");
-  }
   if (isTransaction(source)) return transactionScope(source).executor;
   const database = source;
+  const pglite = batchClient(database);
   return {
+    ...(pglite && { [sqlSession]: sessionToken(pglite) }),
     async query<R>(text: string, params: readonly unknown[]) {
-      return { rows: (await run(database, text, params)) as R[] };
+      return { rows: (await run(database, text, params, pglite)) as R[] };
     },
     async transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
       const wrapped = await database.transaction(async (tx) => {

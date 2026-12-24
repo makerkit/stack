@@ -2,6 +2,7 @@ import { assertId, decodeCursor, encodeCursor, validateId } from "@makerkit/stac
 import type { Clock, JsonObject } from "@makerkit/stack-kit";
 import type { SqlExecutor } from "@makerkit/stack-kit/sql";
 import { assertReadCommitted, runOnSession } from "@makerkit/stack-kit/sql";
+import { copyMetadataPatch } from "./metadata.ts";
 import { invalidInput, notFound, rethrowIsolation } from "./errors.ts";
 
 export type { ConversationsErrorCode } from "./errors.ts";
@@ -22,6 +23,8 @@ export type Message = {
   body: string;
   visibility: Visibility;
   replyTo: string | null;
+  /** Only on staff message and page reads when message metadata is enabled. */
+  metadata?: JsonObject;
 };
 export type AppendInput = ConversationActor & {
   /** Idempotency key: a retry with the same key and content returns `duplicate`. */
@@ -45,7 +48,13 @@ export type MessagePage = { items: Message[]; nextCursor: string | null };
 /** Shared messages in display order, with the revision they were read at. */
 export type ContextPage = MessagePage & { revision: number };
 
-export type ConversationOperation = "create" | "read" | "append" | "guarded_append" | "context";
+export type ConversationOperation =
+  | "create"
+  | "read"
+  | "append"
+  | "guarded_append"
+  | "context"
+  | "patch_metadata";
 export type ConversationAccess = "staff" | "participant" | "denied";
 
 /** What the host's authorization hook receives. */
@@ -77,6 +86,8 @@ export interface ConversationsStoreTransaction {
   append(
     input: AppendInput & { tenantId: string; createdAt: Date | null },
   ): Promise<AppendResult | { status: "not_found" }>;
+  /** Atomically shallow-merge a patch. Return false for a missing message. */
+  patchMessageMetadata?(scope: ConversationScope, id: string, patch: JsonObject): Promise<boolean>;
   message(scope: ConversationScope, id: string, staff: boolean): Promise<Message | null>;
   page(
     scope: ConversationScope,
@@ -107,6 +118,8 @@ export type ConversationsOptions = {
 export interface ConversationsClient {
   create(actor: ConversationActor, resource: Resource): Promise<CreateResult>;
   append(input: AppendInput): Promise<AppendResult>;
+  /** Staff-only shallow merge. Leaves the conversation revision unchanged. */
+  patchMessageMetadata(actor: ConversationActor, id: string, patch: JsonObject): Promise<void>;
   /** The current revision; staff only. */
   revision(actor: ConversationActor): Promise<number | null>;
   message(actor: ConversationActor, id: string): Promise<Message | null>;
@@ -208,6 +221,13 @@ function assertAppendInput(input: AppendInput): void {
   }
 }
 
+// A custom store may include staff metadata even when returning shared messages.
+function withoutMetadata(message: Message): Message {
+  if (!("metadata" in message)) return message;
+  const { metadata: _metadata, ...visible } = message;
+  return visible;
+}
+
 export function createConversations(options: ConversationsOptions): ConversationsService {
   const { store, clock } = options;
 
@@ -263,6 +283,14 @@ export function createConversations(options: ConversationsOptions): Conversation
         return access === "staff" || access === "participant" ? access : "denied";
       }
 
+      // Authorize after locking so we see any revocation serialized by the same lock.
+      async function lockForCommand(tx: ConversationsStoreTransaction, scope: ConversationScope) {
+        await runOnSession(tx.executor, async () => {
+          await assertReadCommitted(tx.executor).catch(rethrowIsolation);
+          if ((await tx.revision(scope, "exclusive")) === null) throw notFound();
+        });
+      }
+
       // Each operation copies its arguments first so that the values it authorizes are the values it uses.
       return {
         async create(request, subject) {
@@ -283,14 +311,7 @@ export function createConversations(options: ConversationsOptions): Conversation
           const input = { ...command };
           assertAppendInput(input);
           return run(async (tx): Promise<AppendResult> => {
-            // Authorization runs after taking the conversation lock, so a concurrent revocation
-            // that takes the same lock is serialized with this write. That only holds if the
-            // authorization read sees the revoker's commit, which needs READ COMMITTED.
-            const revision = await runOnSession(tx.executor, async () => {
-              await assertReadCommitted(tx.executor).catch(rethrowIsolation);
-              return tx.revision(scopeOf(input), "exclusive");
-            });
-            if (revision === null) throw notFound();
+            await lockForCommand(tx, scopeOf(input));
             const access = await accessFor(tx, input, "append");
             const mayPost =
               access === "staff" || (access === "participant" && input.visibility === "shared");
@@ -310,6 +331,21 @@ export function createConversations(options: ConversationsOptions): Conversation
             return result;
           });
         },
+        async patchMessageMetadata(request, id, patch) {
+          const actor = { ...request };
+          assertActor(actor);
+          assertId(id, "id", fail);
+          const snapshot = copyMetadataPatch(patch);
+          const scope = scopeOf(actor);
+          return run(async (tx) => {
+            await lockForCommand(tx, scope);
+            if ((await accessFor(tx, actor, "patch_metadata")) !== "staff") throw notFound();
+            await runOnSession(tx.executor, async () => {
+              if (!tx.patchMessageMetadata) throw invalidInput("messageMetadata", "not_enabled");
+              if (!(await tx.patchMessageMetadata(scope, id, snapshot))) throw notFound();
+            });
+          });
+        },
         async revision(request) {
           const actor = { ...request };
           assertActor(actor);
@@ -325,9 +361,10 @@ export function createConversations(options: ConversationsOptions): Conversation
           return run(async (tx) => {
             const access = await accessFor(tx, actor, "read");
             if (access === "denied") return null;
-            return runOnSession(tx.executor, () =>
+            const message = await runOnSession(tx.executor, () =>
               tx.message(scopeOf(actor), messageId, access === "staff"),
             );
+            return message && access !== "staff" ? withoutMetadata(message) : message;
           });
         },
         async resource(request) {
@@ -358,7 +395,7 @@ export function createConversations(options: ConversationsOptions): Conversation
             );
             // Rows arrive newest first; return them in display order.
             const { items, nextCursor } = takePage(rows, limit);
-            return { revision, items: items.reverse(), nextCursor };
+            return { revision, items: items.reverse().map(withoutMetadata), nextCursor };
           });
         },
         async page(request, pageOptions = {}) {
@@ -375,7 +412,7 @@ export function createConversations(options: ConversationsOptions): Conversation
                 limit: limit + 1,
               }),
             );
-            return takePage(rows, limit);
+            return takePage(access === "staff" ? rows : rows.map(withoutMetadata), limit);
           });
         },
         inTransaction: (tx) => transactionClient(store.inTransaction(tx)),
