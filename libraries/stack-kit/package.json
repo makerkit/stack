@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/stack-kit",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Shared errors, IDs, retry policy, SQL executors and schema migrations for Makerkit Stack libraries",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/stack-kit#readme",
   "license": "MIT",

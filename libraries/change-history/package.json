@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/change-history",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Attributed, ordered and erasable change history for tenant records",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/change-history#readme",
   "license": "MIT",
