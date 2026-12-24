@@ -155,7 +155,9 @@ export interface BookingsNamespace<
   reschedule(
     input: RescheduleBookingInput,
     options?: Staff extends true
-      ? MutationOptions<Tx> & PlacementOptions<Tx> & StartedBookingOptions
+      ? MutationOptions<Tx> &
+          PlacementOptions<Tx> &
+          ({ allowStarted: true } | (StartedBookingOptions & { allowEnded?: false }))
       : MutationOptions<Tx>,
   ): Promise<Booking<MOut>>;
   /** Gets exactly the committed events ordered by timestamp then ID; throws tenant-local `NOT_FOUND`, `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */

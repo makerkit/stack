@@ -462,3 +462,128 @@ it.each([
     details: { path: ["options", "policy", ...path] },
   });
 });
+
+const ended = { ...manual, allowEnded: true } as const;
+
+it("records an ended visit at its exclusive end, then corrects it without losing its history", async () => {
+  const permissions: boolean[] = [];
+  const { client, staff } = await setup({
+    before: {
+      "booking.create": (_, context) => ({
+        metadata: { recordedLate: context.allowEnded === true },
+      }),
+      "booking.reschedule": (_, context) => {
+        permissions.push(context.allowStarted === true && context.allowEnded === true);
+      },
+    },
+  });
+  const request = { ...visit("07:30"), idempotencyKey: "arrived" };
+  const late = { code: "MIN_NOTICE_VIOLATION" };
+  for (const options of [manual, { ...manual, allowEnded: false }]) {
+    expect((await staff.availability.check(request, options)).available).toBe(false);
+    await expect(staff.bookings.create(request, options)).rejects.toMatchObject(late);
+  }
+  await expect(client.bookings.create(request, ended as never)).rejects.toMatchObject(late);
+  expect((await staff.availability.check(request, ended)).available).toBe(true);
+  const booking = await staff.bookings.create(request, ended);
+  expect(booking).toMatchObject({
+    status: "confirmed",
+    endsAt: at("08:00"),
+    createdAt: at("08:00"),
+    metadata: { recordedLate: true },
+  });
+  expect(await staff.bookings.create(request, ended)).toEqual(booking);
+  await expect(staff.bookings.create(request, manual)).rejects.toMatchObject(reused);
+
+  const move = { id: booking.id, startsAt: at("07:15"), idempotencyKey: "corrected" };
+  // @ts-expect-error A historical move requires explicit permission to edit a started booking.
+  await expect(staff.bookings.reschedule(move, ended)).rejects.toMatchObject(invalid);
+  const options = { ...manual, expectedVersion: booking.version, allowStarted: true } as const;
+  await expect(staff.bookings.reschedule(move, options)).rejects.toMatchObject(late);
+  const correction = { ...options, allowEnded: true };
+  const moved = await staff.bookings.reschedule(move, correction);
+  expect(permissions).toEqual([false, true]);
+  expect(moved).toMatchObject({
+    id: booking.id,
+    startsAt: move.startsAt,
+    endsAt: at("07:45"),
+    version: 2,
+  });
+  expect(await staff.bookings.reschedule(move, correction)).toEqual(moved);
+  await expect(staff.bookings.reschedule(move, options)).rejects.toMatchObject(reused);
+  const { events } = await client.bookings.history({ id: booking.id });
+  expect(events.map(({ type }) => type)).toEqual(["created", "rescheduled"]);
+});
+
+it("counts historical visits on the booked date and respects seats, buffers and quotas", async () => {
+  const { client, staff } = await setup({}, 2);
+  await client.bookingTypes.update({
+    id: bookingTypeId,
+    bufferAfterMinutes: 15,
+    bookingLimits: { perDay: 2 },
+  });
+  const past = (time: string) => ({ bookingTypeId, startsAt: "2099-01-03T" + time + ":00Z" });
+  await staff.bookings.create({ ...past("10:00"), seats: 2 }, ended);
+  for (const time of ["10:00", "10:44"]) {
+    expect((await staff.availability.check(past(time), ended)).available).toBe(false);
+    await expect(staff.bookings.create(past(time), ended)).rejects.toMatchObject(unavailable);
+  }
+  const second = await staff.bookings.create(past("10:45"), ended);
+  expect((await staff.availability.check(past("12:00"), ended)).available).toBe(false);
+  await expect(staff.bookings.create(past("12:00"), ended)).rejects.toMatchObject({
+    details: { reason: "booking_limit_reached" },
+  });
+  await expect(
+    staff.bookings.reschedule(
+      { id: second.id, startsAt: past("10:44").startsAt },
+      { ...ended, allowStarted: true },
+    ),
+  ).rejects.toMatchObject(unavailable);
+  await staff.bookings.reschedule(
+    { id: second.id, startsAt: at("06:00") },
+    { ...ended, allowStarted: true },
+  );
+  expect((await staff.availability.check(past("12:00"), ended)).available).toBe(true);
+});
+
+it("keeps approval deadlines and the duration cap when recording past appointments", async () => {
+  const { client, staff } = await setup();
+  const request = visit("07:00");
+  await expect(
+    staff.bookings.create(request, { ...ended, policy: { durationMinutes: 527_041 } }),
+  ).rejects.toMatchObject(invalid);
+  await client.bookingTypes.update({ id: bookingTypeId, requiresConfirmation: true });
+  for (const time of ["07:00", "08:00"]) {
+    expect((await staff.availability.check(visit(time), ended)).available).toBe(false);
+    await expect(staff.bookings.create(visit(time), ended)).rejects.toMatchObject({
+      code: "MIN_NOTICE_VIOLATION",
+    });
+  }
+  expect((await client.bookings.list()).items).toEqual([]);
+});
+
+it("refuses allowEnded on scheduled calls and unsupported staff operations", async () => {
+  const { staff } = await setup();
+  const request = visit("09:00");
+  await expect(
+    // @ts-expect-error The override only exists for manual placement.
+    staff.bookings.create(request, { allowEnded: true }),
+  ).rejects.toMatchObject({ ...invalid, details: { path: ["options", "allowEnded"] } });
+  for (const options of [
+    { placement: "scheduled", allowEnded: true },
+    { ...manual, allowEnded: "yes" },
+  ]) {
+    await expect(staff.availability.check(request, options as never)).rejects.toMatchObject(
+      invalid,
+    );
+  }
+  const extra = { allowEnded: true } as never;
+  await expect(staff.availability.list({ bookingTypeId, range }, extra)).rejects.toMatchObject(
+    invalid,
+  );
+  await expect(staff.bookings.hold({ ...request, ttlMinutes: 10 }, extra)).rejects.toMatchObject(
+    invalid,
+  );
+  const { id } = await staff.bookings.create(request);
+  await expect(staff.bookings.cancel({ id }, extra)).rejects.toMatchObject(invalid);
+});

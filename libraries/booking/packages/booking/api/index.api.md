@@ -42,9 +42,12 @@ type SchedulingPolicy = {
 /** Trusted options for one specific start. Manual placement skips hours, grid, notice and window. */
 type PlacementOptions<Tx = never> = OperationOptions<Tx> & ({
   placement?: "scheduled";
+  allowEnded?: never;
   policy?: SchedulingPolicy;
 } | {
   placement: "manual";
+  /** Permit a visit that has already ended. A move also requires allowStarted: true. */
+  allowEnded?: boolean;
   policy?: {
     durationMinutes?: number;
     schedule?: never;
@@ -245,7 +248,11 @@ interface BookingsNamespace<in out Tx, MIn extends JsonObject$1, MOut extends Js
   /** Cancels a held, pending or confirmed booking and releases allocations atomically. At or after its start, requires client.staff() and allowStarted. Matching idempotent retries return current state without another event. Throws `INVALID_TRANSITION` (details.reason: "booking_started"), `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   cancel(input: CancelBookingInput, options?: Staff extends true ? MutationOptions<Tx> & StartedBookingOptions : MutationOptions<Tx>): Promise<Booking$1<MOut>>;
   /** Moves the original resources with the booked duration by default. Started bookings require client.staff() and allowStarted. A policy can resize a standalone move within the same type. Pass destinationBookingTypeId to move a standalone confirmed booking to another collective type without approval. The booking ID, duration and seats stay the same. Throws `INVALID_TRANSITION`, `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  reschedule(input: RescheduleBookingInput, options?: Staff extends true ? MutationOptions<Tx> & PlacementOptions<Tx> & StartedBookingOptions : MutationOptions<Tx>): Promise<Booking$1<MOut>>;
+  reschedule(input: RescheduleBookingInput, options?: Staff extends true ? MutationOptions<Tx> & PlacementOptions<Tx> & ({
+    allowStarted: true;
+  } | (StartedBookingOptions & {
+    allowEnded?: false;
+  })) : MutationOptions<Tx>): Promise<Booking$1<MOut>>;
   /** Gets exactly the committed events ordered by timestamp then ID; throws tenant-local `NOT_FOUND`, `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   history(input: BookingHistoryInput, options?: OperationOptions<Tx>): Promise<{
     events: BookingEvent$1[];
@@ -257,6 +264,7 @@ interface BookingHookContext<M extends JsonObject$1 = JsonObject$1> {
   readonly policy?: SchedulingPolicy;
   readonly placement?: "scheduled" | "manual";
   readonly allowStarted?: boolean;
+  readonly allowEnded?: boolean;
   readonly tenantId: string;
   readonly bookings: {
     get(input: GetBookingInput): ReturnType<BookingsNamespace<never, JsonObject$1, M>["get"]>;

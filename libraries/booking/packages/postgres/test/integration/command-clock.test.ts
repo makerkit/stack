@@ -440,38 +440,84 @@ describe("configuration and admission decisions after lock waits", () => {
     },
   );
 
-  it("rolls back a pending create when a lock wait consumes its approval window", async () => {
+  it("allows publication after the end only with explicit permission and keeps historical quotas", async () => {
     await withInstall(async (pool, schema) => {
       const clock = fakeClock("2099-01-02T08:59:59.999Z");
       const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
-      await client.bookingTypes.update({ id: bookingTypeId, requiresConfirmation: true });
-      const startsAt = "2099-01-02T09:00:00Z";
+      await client.bookingTypes.update({ id: bookingTypeId, bookingLimits: { perDay: 1 } });
       const table = quoteIdent(schema);
-      await expect(
-        whileLocked(
-          pool,
-          async (writer) => {
-            await writer.query(
-              `SELECT id FROM ${table}.booking_types
-          WHERE tenant_id = 'tenant' AND id = $1 FOR UPDATE`,
-              [bookingTypeId],
-            );
-          },
-          () => client.bookings.create({ bookingTypeId, startsAt, idempotencyKey: "waited" }),
-          () => clock.set("2099-01-02T09:00:00.001Z"),
-        ),
-      ).rejects.toMatchObject({
-        code: "INVALID_TRANSITION",
-        details: { reason: "approval_expired" },
-      });
-      expect((await client.bookings.list()).items).toEqual([]);
-      const counts = await pool.query(
-        `SELECT (SELECT count(*)::int FROM ${table}.booking_events) AS events,
-                (SELECT count(*)::int FROM ${table}.idempotency_keys) AS claims`,
+      const staff = client.staff();
+      const options = { placement: "manual", allowEnded: true } as const;
+      const request = { bookingTypeId, startsAt: "2099-01-02T08:30:00Z", idempotencyKey: "past" };
+      const recorded = await whileLocked(
+        pool,
+        async (writer) => {
+          await writer.query(
+            `SELECT id FROM ${table}.booking_types WHERE tenant_id = 'tenant' AND id = $1 FOR UPDATE`,
+            [bookingTypeId],
+          );
+        },
+        () => staff.bookings.create(request, options),
+        () => clock.set("2099-01-02T09:00:00Z"),
       );
-      expect(counts.rows).toEqual([{ events: 0, claims: 0 }]);
+      expect(recorded).toMatchObject({ status: "confirmed", endsAt: "2099-01-02T09:00:00.000Z" });
+      expect(await staff.bookings.create(request, options)).toEqual(recorded);
+      const earlier = { bookingTypeId, startsAt: "2099-01-02T07:00:00Z" };
+      await expect(staff.bookings.create(earlier, options)).rejects.toMatchObject({
+        details: { reason: "booking_limit_reached" },
+      });
+      const corrected = await staff.bookings.reschedule(
+        { id: recorded.id, startsAt: earlier.startsAt },
+        { ...options, allowStarted: true, expectedVersion: recorded.version },
+      );
+      expect(corrected).toMatchObject({
+        id: recorded.id,
+        version: 2,
+        endsAt: "2099-01-02T07:30:00.000Z",
+      });
     });
   });
+
+  it.each([false, true])(
+    "rolls back a pending create when a lock wait consumes its approval window (allowEnded=%s)",
+    async (allowEnded) => {
+      await withInstall(async (pool, schema) => {
+        const clock = fakeClock("2099-01-02T08:59:59.999Z");
+        const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
+        await client.bookingTypes.update({ id: bookingTypeId, requiresConfirmation: true });
+        const startsAt = "2099-01-02T09:00:00Z";
+        const table = quoteIdent(schema);
+        await expect(
+          whileLocked(
+            pool,
+            async (writer) => {
+              await writer.query(
+                `SELECT id FROM ${table}.booking_types
+          WHERE tenant_id = 'tenant' AND id = $1 FOR UPDATE`,
+                [bookingTypeId],
+              );
+            },
+            () => {
+              const input = { bookingTypeId, startsAt, idempotencyKey: "waited" };
+              return allowEnded
+                ? client.staff().bookings.create(input, { placement: "manual", allowEnded })
+                : client.bookings.create(input);
+            },
+            () => clock.set("2099-01-02T09:00:00.001Z"),
+          ),
+        ).rejects.toMatchObject({
+          code: "INVALID_TRANSITION",
+          details: { reason: "approval_expired" },
+        });
+        expect((await client.bookings.list()).items).toEqual([]);
+        const counts = await pool.query(
+          `SELECT (SELECT count(*)::int FROM ${table}.booking_events) AS events,
+                (SELECT count(*)::int FROM ${table}.idempotency_keys) AS claims`,
+        );
+        expect(counts.rows).toEqual([{ events: 0, claims: 0 }]);
+      });
+    },
+  );
 });
 
 describe("an injected clock decides storage time on PostgreSQL 14/16/18", () => {

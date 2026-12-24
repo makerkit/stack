@@ -77,21 +77,31 @@ export function validateBookingRequest(
 
 /**
  * Trusted servers may specify manual placement to skip notice, booking window,
- * grid and hours. This still validates the full input, rejects ended bookings
- * (now >= endsAt) with MIN_NOTICE_VIOLATION, and checks both conflict snapshots
- * with buffers. Never accept the placement option from end-user input.
+ * grid and hours. Ended visits (now >= endsAt) fail with MIN_NOTICE_VIOLATION
+ * unless allowEnded is true. Both conflict snapshots and buffers still apply.
+ * Never accept these options from end-user input.
  */
 export function validateBookingRequestForStaff(
   input: ValidateBookingRequestInput,
-  options?: GenerateSlotsOptions & { placement?: "scheduled" | "manual" },
+  options?: GenerateSlotsOptions &
+    (
+      | { placement?: "scheduled"; allowEnded?: never }
+      | { placement: "manual"; allowEnded?: boolean }
+    ),
 ): ValidateBookingRequestResult {
-  return validateRequest(input, options, options?.placement);
+  const placement = options?.placement;
+  const allowEnded = options?.allowEnded;
+  if (allowEnded !== undefined && (placement !== "manual" || typeof allowEnded !== "boolean")) {
+    throw invalid("invalid_slot_input", allowEnded);
+  }
+  return validateRequest(input, options, placement, allowEnded);
 }
 
 function validateRequest(
   input: ValidateBookingRequestInput,
   options: GenerateSlotsOptions | undefined,
   placement: "scheduled" | "manual" | undefined,
+  allowEnded = false,
 ): ValidateBookingRequestResult {
   if (!isRecord(input)) {
     throw invalid("invalid_slot_input", input);
@@ -112,7 +122,7 @@ function validateRequest(
   }
 
   if (placement === "manual") {
-    const rejection = evaluateManualCandidate(startMs, prepared);
+    const rejection = evaluateManualCandidate(startMs, prepared, allowEnded);
     return rejection ?? { valid: true, slot: createSlot(startMs, prepared) };
   }
   if (placement !== undefined && placement !== "scheduled") {

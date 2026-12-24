@@ -69,7 +69,7 @@ walk-in or [replace hours for one visit](packages/booking/README.md#server-sched
 In a transaction use `tx.staff()` on the callback client. If a test double
 implements the full `BookingClient` interface, add `staff()` or use the memory adapter.
 
-With an injected PostgreSQL adapter clock, manual writes need a transactional
+With an injected PostgreSQL adapter clock, manual writes with an end cutoff need a transactional
 executor such as `fromPg(pool)` to check the end time after a lock wait.
 [Database time](packages/postgres/README.md#the-adapter-clock) also works with query-only executors.
 
@@ -738,9 +738,11 @@ const corrected = await staff.bookings.reschedule(
 ```
 
 - `placement: "manual"` accepts a specific time outside public hours, grid,
-  notice and booking window. The visit may be in progress. Its end must still
-  be in the future. Conflicts, buffers, capacity, limits and approval deadlines
-  still apply.
+  notice and booking window. By default the visit must end in the future.
+- To [record a visit after it ends](packages/booking/README.md#record-a-visit-after-it-ends),
+  add `allowEnded: true` to manual placement. Use it on check and create.
+  A move also requires `allowStarted: true`. Conflicts, buffers, capacity,
+  limits and approval deadlines still apply.
 - `allowStarted: true` lifts the original start cutoff for cancellation, move
   previews and moves. The new time follows normal rules unless you also request
   manual placement.

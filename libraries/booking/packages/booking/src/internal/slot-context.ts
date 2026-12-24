@@ -40,7 +40,7 @@ interface ResourceSchedule {
 }
 
 export interface SlotContext {
-  placement?: "manual";
+  manual?: { allowEnded: boolean };
   bookingType: BookingType;
   resources: ResourceSchedule[];
   selectOne: boolean;
@@ -180,6 +180,18 @@ async function resolveResourceSchedule<Tx>(
   };
 }
 
+function placementDeadline(context: SlotContext, startsAt: string): { noticeThrough?: string } {
+  // Retain the version checks even when there is no destination deadline.
+  if (context.manual?.allowEnded) return {};
+
+  // Storage checks an inclusive cutoff under lock. The end of a visit is exclusive.
+  const start = toEpochMs(startsAt);
+  const cutoff = context.manual
+    ? start + context.bookingType.durationMinutes * 60_000 - 1
+    : start - context.bookingType.minNoticeMinutes * 60_000;
+  return { noticeThrough: fromEpochMs(cutoff) };
+}
+
 /** Record only resources admitted by the availability check; storage verifies them before writing. */
 export function bookingAdmission(
   context: SlotContext,
@@ -187,15 +199,9 @@ export function bookingAdmission(
   startsAt: string,
 ) {
   const admitted = new Set(resourceIds);
-  // Storage tests an inclusive cutoff under lock. Manual bookings must still be in progress.
-  const start = toEpochMs(startsAt);
-  const noticeThrough =
-    context.placement === "manual"
-      ? start + context.bookingType.durationMinutes * 60_000 - 1
-      : start - context.bookingType.minNoticeMinutes * 60_000;
   return {
+    ...placementDeadline(context, startsAt),
     bookingTypeVersion: context.bookingType.version,
-    noticeThrough: fromEpochMs(noticeThrough),
     resources: context.resources
       .filter(({ resourceId }) => admitted.has(resourceId))
       .map(({ resourceId, resourceVersion, schedule }) => ({
@@ -225,7 +231,7 @@ export function sameAdmissionVersions(previous: SlotContext, current: SlotContex
 }
 
 export function validateSlotRequest(
-  { bookingType, resources, selectOne, seats, placement }: SlotContext,
+  { bookingType, resources, selectOne, seats, manual }: SlotContext,
   blocked: Map<string, BlockedRange[]>,
   startsAt: InstantInput,
   now: string,
@@ -254,7 +260,9 @@ export function validateSlotRequest(
               externalBusy: [],
               now,
             },
-            { maxRangeDays, ...(placement === undefined ? {} : { placement }) },
+            manual
+              ? { maxRangeDays, placement: "manual", allowEnded: manual.allowEnded }
+              : { maxRangeDays },
           );
     if (!result.valid) {
       if (!selectOne) return result;

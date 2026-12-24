@@ -540,6 +540,24 @@ describe("root README", () => {
         expect(room.createdAt).toBe("2026-11-16T08:00:00.000Z");
         expect(booked.status).toBe("confirmed");
 
+        const staff = client.staff();
+        const historical = { placement: "manual", allowEnded: true } as const;
+        const previous = await staff.bookings.create(
+          { bookingTypeId: type.id, startsAt: "2026-11-15T07:00:00Z" },
+          historical,
+        );
+        const corrected = await staff.bookings.reschedule(
+          { id: previous.id, startsAt: "2026-11-15T06:30:00Z" },
+          { ...historical, allowStarted: true, expectedVersion: previous.version },
+        );
+        expect(corrected).toMatchObject({ id: previous.id, endsAt: "2026-11-15T07:00:00.000Z" });
+        expect(
+          await staff.availability.check(
+            { bookingTypeId: type.id, startsAt: corrected.startsAt },
+            historical,
+          ),
+        ).toEqual({ available: false, reason: "SLOT_UNAVAILABLE" });
+
         const walkIn = await client
           .staff()
           .bookings.create(

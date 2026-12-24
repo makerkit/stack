@@ -442,13 +442,17 @@ type ValidateBookingRequestResult = {
 export declare function validateBookingRequest(input: ValidateBookingRequestInput, options?: GenerateSlotsOptions): ValidateBookingRequestResult;
 /**
  * Trusted servers may specify manual placement to skip notice, booking window,
- * grid and hours. This still validates the full input, rejects ended bookings
- * (now >= endsAt) with MIN_NOTICE_VIOLATION, and checks both conflict snapshots
- * with buffers. Never accept the placement option from end-user input.
+ * grid and hours. Ended visits (now >= endsAt) fail with MIN_NOTICE_VIOLATION
+ * unless allowEnded is true. Both conflict snapshots and buffers still apply.
+ * Never accept these options from end-user input.
  */
-export declare function validateBookingRequestForStaff(input: ValidateBookingRequestInput, options?: GenerateSlotsOptions & {
-  placement?: "scheduled" | "manual";
-}): ValidateBookingRequestResult;
+export declare function validateBookingRequestForStaff(input: ValidateBookingRequestInput, options?: GenerateSlotsOptions & ({
+  placement?: "scheduled";
+  allowEnded?: never;
+} | {
+  placement: "manual";
+  allowEnded?: boolean;
+})): ValidateBookingRequestResult;
 /** Current booking state and explicit clock instant for deterministic lifecycle guards. */
 interface BookingGuardInput {
   booking: Pick<Booking, "status" | "startsAt">;

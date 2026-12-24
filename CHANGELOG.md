@@ -4,7 +4,7 @@
 
 - **Staff corrections.** After authorizing staff in your app, use [`client.staff()`](libraries/booking/README.md#book-a-walk-in-and-correct-its-time) to preview, move or cancel a started booking with `allowStarted`. A move keeps the booking ID and history.
 - **Hours and duration.** [Supply a policy for one call](libraries/booking/packages/booking/README.md#server-scheduling-options) to use hours from your own calendar or change the length of a visit. Stored settings stay unchanged.
-- **Walk-ins.** Manual placement accepts an in-progress visit outside public hours. Conflicts, buffers, capacity, limits and approval deadlines still apply.
+- **Walk-ins.** Manual placement accepts an in-progress visit outside public hours. To [record a visit after it ends](libraries/booking/packages/booking/README.md#record-a-visit-after-it-ends), staff can opt into `allowEnded: true`. Conflicts, buffers, capacity, limits and approval deadlines still apply.
 
 Upgrade the Booking packages you use together. No database migration is required. Existing calls keep their scheduling rules. See [upgrading Booking](libraries/booking/README.md#upgrade-to-booking-110) for adapter and client requirements.
 

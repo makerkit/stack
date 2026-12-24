@@ -271,10 +271,12 @@ rechecked after a lock wait depends on the executor:
   the hold and approval capabilities. Service calls that require them fail with
   `VALIDATION_FAILED` reason `unsupported_holds` or `unsupported_approvals`. Use
   `fromPg(pool)` or another transactional executor, or omit the adapter clock.
-- Manual creates and reschedules must finish admission before the visit ends.
+- By default, manual creates and reschedules must finish admission before the visit ends.
   With an injected adapter clock and a query-only executor, these writes fail
   with `VALIDATION_FAILED` reason `transaction_unsupported`. Use a transactional
   executor for a post-lock clock check or omit the adapter clock to use database time.
+  With [`allowEnded: true`](../booking/README.md#record-a-visit-after-it-ends) there is no
+  end cutoff to recheck. Approval deadlines still need transaction support.
 
 A clock without `now()`, or whose `now()` returns no valid `Date`, fails with
 `VALIDATION_FAILED` reason `invalid_clock`.

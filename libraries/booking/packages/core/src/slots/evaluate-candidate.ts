@@ -90,12 +90,13 @@ export function evaluateSlotCandidate(
   return evaluateConflicts(input);
 }
 
-/** Manual placement admits an in-progress booking until its exclusive end. */
+/** Only explicit permission to record past visits removes the exclusive end cutoff. */
 export function evaluateManualCandidate(
   startMs: number,
   prepared: PreparedSlotInput,
+  allowEnded: boolean,
 ): SlotCandidateRejection | undefined {
-  if (prepared.nowMs >= startMs + prepared.durationMs) {
+  if (!allowEnded && prepared.nowMs >= startMs + prepared.durationMs) {
     return rejectCandidate(startMs, "MIN_NOTICE_VIOLATION", "min_notice");
   }
 

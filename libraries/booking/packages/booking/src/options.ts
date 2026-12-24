@@ -36,9 +36,11 @@ export type SchedulingPolicy = {
 /** Trusted options for one specific start. Manual placement skips hours, grid, notice and window. */
 export type PlacementOptions<Tx = never> = OperationOptions<Tx> &
   (
-    | { placement?: "scheduled"; policy?: SchedulingPolicy }
+    | { placement?: "scheduled"; allowEnded?: never; policy?: SchedulingPolicy }
     | {
         placement: "manual";
+        /** Permit a visit that has already ended. A move also requires allowStarted: true. */
+        allowEnded?: boolean;
         policy?: { durationMinutes?: number; schedule?: never; schedules?: never };
       }
   );

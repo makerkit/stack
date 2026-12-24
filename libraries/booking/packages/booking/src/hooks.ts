@@ -20,6 +20,7 @@ export interface BookingHookContext<M extends JsonObject = JsonObject> {
   readonly policy?: SchedulingPolicy;
   readonly placement?: "scheduled" | "manual";
   readonly allowStarted?: boolean;
+  readonly allowEnded?: boolean;
   readonly tenantId: string;
   readonly bookings: {
     get(input: GetBookingInput): ReturnType<BookingsNamespace<never, JsonObject, M>["get"]>;

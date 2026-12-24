@@ -439,3 +439,33 @@ describe("trusted manual placement", () => {
     );
   });
 });
+
+describe("staff recording of ended visits", () => {
+  const options = { placement: "manual", allowEnded: true } as const;
+  const ended = { now: "2026-06-01T10:00:00Z" };
+
+  it("skips only the end cutoff and still checks stored and external conflicts", () => {
+    expect(validateBookingRequestForStaff(input(ended), options).valid).toBe(true);
+    for (const busy of [{ blocked: conflict }, { externalBusy: conflict }]) {
+      expect(validateBookingRequestForStaff(input({ ...ended, ...busy }), options)).toMatchObject({
+        valid: false,
+        code: "SLOT_UNAVAILABLE",
+      });
+    }
+    const forwarded = { maxRangeDays: 62, ...options };
+    expect(validateBookingRequest(input(ended), forwarded).valid).toBe(false);
+  });
+
+  it.each([
+    { allowEnded: true },
+    { placement: "scheduled", allowEnded: true },
+    { placement: "manual", allowEnded: 1 },
+  ])("rejects invalid ended-placement options %#", (invalid) => {
+    expect(() => validateBookingRequestForStaff(input(), invalid as never)).toThrowError(
+      expect.objectContaining({
+        code: "VALIDATION_FAILED",
+        details: expect.objectContaining({ reason: "invalid_slot_input" }),
+      }),
+    );
+  });
+});

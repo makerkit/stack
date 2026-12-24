@@ -20,6 +20,7 @@ import {
 export interface SchedulingOverrides extends StartedBookingOptions {
   policy?: SchedulingPolicy;
   placement?: "scheduled" | "manual";
+  allowEnded?: boolean;
 }
 
 type Operation =
@@ -48,7 +49,7 @@ export function readSchedulingOptions(
   // Ordinary clients may receive older form objects carrying arbitrary extra fields.
   if (context.staffScheduling !== true || options === undefined) return {};
   const fields = snapshotInput(options, ["options"]) as SchedulingOverrides;
-  const { policy, placement, allowStarted } = fields;
+  const { policy, placement, allowStarted, allowEnded } = fields;
   const result: SchedulingOverrides = {};
   const singleStart = operation === "create" || operation === "check" || operation === "reschedule";
   if (allowStarted !== undefined) {
@@ -63,6 +64,13 @@ export function readSchedulingOptions(
       throw invalidOption("placement");
     }
     result.placement = placement;
+  }
+  if (allowEnded !== undefined) {
+    assertBoolean(allowEnded, ["options", "allowEnded"]);
+    if (placement !== "manual" || (operation === "reschedule" && allowEnded && !allowStarted)) {
+      throw invalidOption("allowEnded");
+    }
+    result.allowEnded = allowEnded;
   }
   if (policy !== undefined) {
     if (!singleStart && operation !== "list" && operation !== "listForReschedule") {
@@ -121,7 +129,7 @@ function readSchedule(input: ScheduleInput, path: ValidationPath): ScheduleInput
 /** Keep the stored identities and versions for admission, replacing only the rules used by the engine. */
 export function applySchedulingPolicy(
   context: SlotContext,
-  { policy, placement }: SchedulingOverrides,
+  { policy, placement, allowEnded }: SchedulingOverrides,
 ): SlotContext {
   if (policy === undefined && placement !== "manual") return context;
   const bookingType =
@@ -149,7 +157,9 @@ export function applySchedulingPolicy(
       schedule: { ...entry.schedule, ...hours, overrides: hours.overrides ?? [] },
     };
   });
-  return { ...context, bookingType, resources, ...(placement === "manual" ? { placement } : {}) };
+  const result = { ...context, bookingType, resources };
+  if (placement === "manual") result.manual = { allowEnded: allowEnded === true };
+  return result;
 }
 
 /** Hours are replaceable configuration. Only caller decisions change the request identity. */
@@ -157,6 +167,7 @@ export function schedulingIdentity({
   policy,
   placement,
   allowStarted,
+  allowEnded,
 }: SchedulingOverrides): JsonObject {
   return {
     ...(policy?.durationMinutes === undefined
@@ -164,5 +175,6 @@ export function schedulingIdentity({
       : { policy: { durationMinutes: policy.durationMinutes } }),
     ...(placement === "manual" ? { placement } : {}),
     ...(allowStarted === true ? { allowStarted } : {}),
+    ...(allowEnded === true ? { allowEnded } : {}),
   };
 }

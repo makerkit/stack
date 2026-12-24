@@ -634,39 +634,44 @@ describe("US021 services over real PostgreSQL", () => {
     });
   });
 
-  it("admits one manual placement when only the extended duration and buffer collide", async () => {
-    await fixture(async (pool) => {
-      const rounds = process.env.CI ? 200 : 5;
-      for (let round = 0; round < rounds; round++) {
-        const tenantId = `manual-race-${round}`;
-        const { client, adapter } = makeClient(pool, tenantId);
-        await configure(client);
-        // An hour apart, outside opening hours and off grid. A 30-minute visit and its
-        // 30-minute buffer would fit, but the requested 45-minute visit blocks 75 minutes.
-        const results = await runRace(pool, tenantId, 2, (contender, transaction, index) =>
-          contender.staff().bookings.create(
-            {
-              bookingTypeId: "visit",
-              startsAt: index === 0 ? "2099-01-02T13:05:00Z" : "2099-01-02T14:05:00Z",
-              idempotencyKey: `walk-in-${index}`,
-            },
-            { transaction, placement: "manual", policy: { durationMinutes: 45 } },
-          ),
-        );
-        assertOneWinner(results, "SLOT_UNAVAILABLE");
-        const winner = results.find((result) => result.status === "fulfilled");
-        if (winner?.status !== "fulfilled") throw new Error("Missing winner");
-        await assertSingleBooking(client, winner.value);
-        const loser = results.findIndex((result) => result.status === "rejected");
-        const claim = await adapter.read.idempotency.find({
-          tenantId,
-          scope: "bookings.create",
-          key: `walk-in-${loser}`,
-        });
-        expect(claim).toBeNull();
-      }
-    });
-  }, 600_000);
+  it.each([false, true])(
+    "admits one manual placement on a buffered conflict (allowEnded=%s)",
+    async (allowEnded) => {
+      await fixture(async (pool) => {
+        const rounds = process.env.CI ? 200 : 5;
+        for (let round = 0; round < rounds; round++) {
+          const tenantId = `manual-race-${allowEnded}-${round}`;
+          const day = allowEnded ? "2001-01-02" : "2099-01-02";
+          const { client, adapter } = makeClient(pool, tenantId);
+          await configure(client);
+          // An hour apart, outside opening hours and off grid. A 30-minute visit and its
+          // 30-minute buffer would fit, but the requested 45-minute visit blocks 75 minutes.
+          const results = await runRace(pool, tenantId, 2, (contender, transaction, index) =>
+            contender.staff().bookings.create(
+              {
+                bookingTypeId: "visit",
+                startsAt: day + (index === 0 ? "T13:05:00Z" : "T14:05:00Z"),
+                idempotencyKey: `walk-in-${index}`,
+              },
+              { transaction, placement: "manual", allowEnded, policy: { durationMinutes: 45 } },
+            ),
+          );
+          assertOneWinner(results, "SLOT_UNAVAILABLE");
+          const winner = results.find((result) => result.status === "fulfilled");
+          if (winner?.status !== "fulfilled") throw new Error("Missing winner");
+          await assertSingleBooking(client, winner.value);
+          const loser = results.findIndex((result) => result.status === "rejected");
+          const claim = await adapter.read.idempotency.find({
+            tenantId,
+            scope: "bookings.create",
+            key: `walk-in-${loser}`,
+          });
+          expect(claim).toBeNull();
+        }
+      });
+    },
+    600_000,
+  );
 
   it("ADR-0022: partially overlapping resource sets have one atomic winner", async () => {
     await fixture(async (pool) => {
