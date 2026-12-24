@@ -120,11 +120,12 @@ export function releasePlan(manifests, fixed, selection) {
   const selected = new Set();
   for (const spec of selection.trim().split(/\s+/)) {
     const at = spec.lastIndexOf("@");
-    const name = spec.slice(0, at);
-    const version = spec.slice(at + 1);
-    if (at <= 0 || versions.get(name) !== version) {
+    const name = at > 0 ? spec.slice(0, at) : spec;
+    const version = at > 0 ? spec.slice(at + 1) : versions.get(name);
+    if (!versions.has(name) || versions.get(name) !== version) {
       throw new Error(
-        "Expected an exact @makerkit/package@version from this checkout, received " + spec,
+        "Expected a known @makerkit/package or exact @makerkit/package@version from this checkout, received " +
+          spec,
       );
     }
     const family = fixed.find((group) => group.includes(name));

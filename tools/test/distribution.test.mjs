@@ -195,6 +195,14 @@ void test("a mixed release expands one family in dependency order and skips unre
     releasePlan(inventory, families, "@makerkit/forms-drizzle@1.3.0 @makerkit/stack-kit@1.2.1"),
     ["@makerkit/stack-kit", "@makerkit/forms", "@makerkit/forms-drizzle"],
   );
+  assert.deepEqual(
+    releasePlan(
+      inventory,
+      families,
+      "@makerkit/forms-drizzle @makerkit/stack-kit @makerkit/limits@1.3.0",
+    ),
+    ["@makerkit/stack-kit", "@makerkit/forms", "@makerkit/forms-drizzle", "@makerkit/limits"],
+  );
   assert.deepEqual(releasePlan(inventory, families, "@makerkit/forms@1.3.0"), [
     "@makerkit/forms",
     "@makerkit/forms-drizzle",
@@ -209,6 +217,9 @@ void test("rejects unknown packages, stale versions and incomplete or inconsiste
     "",
     "1.3.0",
     "@makerkit/missing@1.3.0",
+    "@makerkit/missing",
+    "@makerkit/forms@",
+    "@makerkit/forms @makerkit/limits@latest",
     "@makerkit/forms@1.2.0",
     "@makerkit/forms@1.3.0 @makerkit/limits@latest",
   ]) {

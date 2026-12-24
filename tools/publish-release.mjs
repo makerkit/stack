@@ -27,7 +27,7 @@ export function releaseOptions(args, selection) {
   if (values.stage && values.publish) throw new Error("Choose either --stage or --publish");
   const dryRun = values["dry-run"] || (!values.stage && !values.publish);
   if (!dryRun && !selection?.trim())
-    throw new Error("Pass reviewed @makerkit/package@version arguments or set STACK_RELEASE");
+    throw new Error("Pass reviewed @makerkit/package arguments or set STACK_RELEASE");
   return { stage: Boolean(values.stage), dryRun, selection };
 }
 

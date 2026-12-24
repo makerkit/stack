@@ -57,16 +57,24 @@ from a library directory can leave workspace and catalog references unresolved.
 ## Publish locally
 
 After preparing the versions and running `pnpm ready`, run the command from the
-workspace root, replacing the example with the exact version in the manifest:
+workspace root. Bare package names resolve to their current manifest versions:
 
 ```sh
-pnpm release:publish @makerkit/stack-kit@1.1.2 --dry-run
-pnpm release:publish @makerkit/stack-kit@1.1.2
+pnpm release:publish @makerkit/stack-kit --dry-run
+pnpm release:publish @makerkit/stack-kit
 ```
 
-Pass multiple exact package versions separated by spaces to release a batch.
-For staging instead, use `pnpm release:stage` with the same arguments; approval
-still happens in npm. Unset `STACK_RELEASE` when passing package arguments.
+An explicit version, such as `@makerkit/stack-kit@1.1.2`, is optional and must
+match the manifest. Pass multiple names separated by spaces to release a batch.
+Each direct publish can prompt separately for 2FA. For interactive batches,
+prefer staging and then approving the batch on npmjs.com (where available):
+
+```sh
+pnpm release:stage @makerkit/stack-kit @makerkit/change-history @makerkit/public-intake
+```
+
+Staging does not require a 2FA challenge; approval does. Review the exact
+versions before approving. Unset `STACK_RELEASE` when passing package arguments.
 Both commands pack with pnpm, reject unresolved dependency specifiers, and
 install the selected archives in a fresh npm project before live upload.
 Never run bare `npm publish` from a library directory.
