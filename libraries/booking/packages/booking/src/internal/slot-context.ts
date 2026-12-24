@@ -40,6 +40,7 @@ interface ResourceSchedule {
 }
 
 export interface SlotContext {
+  placement?: "manual";
   bookingType: BookingType;
   resources: ResourceSchedule[];
   selectOne: boolean;
@@ -186,9 +187,15 @@ export function bookingAdmission(
   startsAt: string,
 ) {
   const admitted = new Set(resourceIds);
+  // Storage tests an inclusive cutoff under lock. Manual bookings must still be in progress.
+  const start = toEpochMs(startsAt);
+  const noticeThrough =
+    context.placement === "manual"
+      ? start + context.bookingType.durationMinutes * 60_000 - 1
+      : start - context.bookingType.minNoticeMinutes * 60_000;
   return {
     bookingTypeVersion: context.bookingType.version,
-    noticeThrough: fromEpochMs(toEpochMs(startsAt) - context.bookingType.minNoticeMinutes * 60_000),
+    noticeThrough: fromEpochMs(noticeThrough),
     resources: context.resources
       .filter(({ resourceId }) => admitted.has(resourceId))
       .map(({ resourceId, resourceVersion, schedule }) => ({
@@ -218,7 +225,7 @@ export function sameAdmissionVersions(previous: SlotContext, current: SlotContex
 }
 
 export function validateSlotRequest(
-  { bookingType, resources, selectOne, seats }: SlotContext,
+  { bookingType, resources, selectOne, seats, placement }: SlotContext,
   blocked: Map<string, BlockedRange[]>,
   startsAt: InstantInput,
   now: string,
@@ -247,7 +254,7 @@ export function validateSlotRequest(
               externalBusy: [],
               now,
             },
-            { maxRangeDays },
+            { maxRangeDays, ...(placement === undefined ? {} : { placement }) },
           );
     if (!result.valid) {
       if (!selectOne) return result;

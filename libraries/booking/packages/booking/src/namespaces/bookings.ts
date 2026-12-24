@@ -17,7 +17,12 @@ import { createBookingConfirm } from "../services/bookings/confirm.ts";
 import { createBookingCreate, createBookingHold } from "../services/bookings/create.ts";
 import { createBookingCancel } from "../services/bookings/cancel.ts";
 import { createBookingReschedule } from "../services/bookings/reschedule.ts";
-import type { MutationOptions, OperationOptions } from "../options.ts";
+import type {
+  MutationOptions,
+  OperationOptions,
+  PlacementOptions,
+  StartedBookingOptions,
+} from "../options.ts";
 import type { InstantRangeInput } from "./availability.ts";
 
 /** Attendee details supplied when creating a booking. */
@@ -112,8 +117,8 @@ export interface BookingHistoryInput {
 
 /** Tenant-scoped booking operations preserving validator input and output metadata. */
 export interface BookingsNamespace<in out Tx, MIn extends JsonObject, MOut extends JsonObject> {
-  /** Creates a confirmed or pending booking with snapshotted buffers and ordered attendees. Matching active idempotency claims replay the booking in its current state without another event. Throws `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `INVALID_TRANSITION`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  create(input: CreateBookingInput<MIn>, options?: OperationOptions<Tx>): Promise<Booking<MOut>>;
+  /** Creates a confirmed or pending booking with snapshotted buffers and ordered attendees. Only trusted server code should set policy or manual placement. Matching active idempotency claims replay the booking in its current state without another event. Throws `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `INVALID_TRANSITION`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  create(input: CreateBookingInput<MIn>, options?: PlacementOptions<Tx>): Promise<Booking<MOut>>;
   /** Reserves the selected resources as a timed hold with the usual capacity, quota and availability checks. */
   hold(input: HoldBookingInput<MIn>, options?: OperationOptions<Tx>): Promise<Booking<MOut>>;
   /** Confirms a held booking strictly before its deadline, preserving allocations and seats. */
@@ -131,10 +136,16 @@ export interface BookingsNamespace<in out Tx, MIn extends JsonObject, MOut exten
   get(input: GetBookingInput, options?: OperationOptions<Tx>): Promise<Booking<MOut>>;
   /** Lists bookings ordered by start then ID, using opaque filter-bound cursors. Limits default to 50 and must be integers in 1..100. Ranges select overlapping booked intervals. Stored metadata is returned unchanged. Throws `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   list(input?: ListBookingsInput, options?: OperationOptions<Tx>): Promise<Page<Booking<MOut>>>;
-  /** Cancels a held, pending or confirmed booking before its start and releases allocations atomically. Matching idempotent retries return current state without another event. Throws `INVALID_TRANSITION` (details.reason: "booking_started"), `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  cancel(input: CancelBookingInput, options?: MutationOptions<Tx>): Promise<Booking<MOut>>;
-  /** Moves the original resources by default. Pass destinationBookingTypeId to move a standalone confirmed booking to another collective type without approval. The booking ID, duration and seats stay the same. Throws `INVALID_TRANSITION`, `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  reschedule(input: RescheduleBookingInput, options?: MutationOptions<Tx>): Promise<Booking<MOut>>;
+  /** Cancels a held, pending or confirmed booking and releases allocations atomically. At or after its start, requires allowStarted. Matching idempotent retries return current state without another event. Throws `INVALID_TRANSITION` (details.reason: "booking_started"), `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  cancel(
+    input: CancelBookingInput,
+    options?: MutationOptions<Tx> & StartedBookingOptions,
+  ): Promise<Booking<MOut>>;
+  /** Moves the original resources with the booked duration by default. Started bookings require allowStarted. A policy can resize a standalone move within the same type. Pass destinationBookingTypeId to move a standalone confirmed booking to another collective type without approval. The booking ID, duration and seats stay the same. Throws `INVALID_TRANSITION`, `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  reschedule(
+    input: RescheduleBookingInput,
+    options?: MutationOptions<Tx> & PlacementOptions<Tx> & StartedBookingOptions,
+  ): Promise<Booking<MOut>>;
   /** Gets exactly the committed events ordered by timestamp then ID; throws tenant-local `NOT_FOUND`, `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   history(
     input: BookingHistoryInput,

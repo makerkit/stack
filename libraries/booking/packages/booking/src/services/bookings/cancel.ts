@@ -1,3 +1,4 @@
+import { readSchedulingOptions, schedulingIdentity } from "../../internal/scheduling-policy.ts";
 import { executeBookingMutation } from "../../internal/booking-mutation.ts";
 import { afterBooking, assertAfterHookScope, beforeBooking } from "../../internal/booking-hooks.ts";
 import { assertCanCancelBooking, BookingError } from "@makerkit/booking-core";
@@ -23,6 +24,7 @@ export function createBookingCancel<Tx, MIn extends JsonObject, MOut extends Jso
     input = snapshotInput(input);
     options = options === undefined ? undefined : snapshotInput(options, ["options"]);
     const expectedVersion = options?.expectedVersion;
+    const scheduling = readSchedulingOptions(options, "cancel");
     const operationOptions = validateOperationOptions(context, options);
     assertIdentifier(input.id, ["id"]);
     if (input.reason !== undefined && typeof input.reason !== "string") {
@@ -38,6 +40,7 @@ export function createBookingCancel<Tx, MIn extends JsonObject, MOut extends Jso
 
     const operation = createOperationContext(context, tenantId);
     const request: JsonObject = {
+      ...schedulingIdentity(scheduling),
       id: input.id,
       ...(input.reason === undefined ? {} : { reason: input.reason }),
     };
@@ -63,6 +66,7 @@ export function createBookingCancel<Tx, MIn extends JsonObject, MOut extends Jso
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         },
         operationOptions,
+        scheduling,
       );
       const booking = await context.adapter.read.bookings.get(
         { tenantId, id: input.id },
@@ -72,7 +76,7 @@ export function createBookingCancel<Tx, MIn extends JsonObject, MOut extends Jso
         throw new BookingError("NOT_FOUND", "Booking not found");
       }
 
-      assertCanCancelBooking({ booking, now: operation.now });
+      assertCanCancelBooking({ booking, now: operation.now }, scheduling);
       if (expectedVersion !== undefined && expectedVersion !== booking.version) {
         throw new BookingError("VERSION_CONFLICT", "Booking changed concurrently");
       }
@@ -82,7 +86,7 @@ export function createBookingCancel<Tx, MIn extends JsonObject, MOut extends Jso
         context,
         {
           type: "booking.setStatus",
-          originalStartsAt: booking.startsAt,
+          ...(scheduling.allowStarted ? {} : { originalStartsAt: booking.startsAt }),
           tenantId,
           bookingId: booking.id,
           expectedVersion: expectedVersion ?? booking.version,

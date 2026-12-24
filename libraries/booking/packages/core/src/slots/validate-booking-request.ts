@@ -4,8 +4,8 @@ import type { Slot } from "../types/entities.ts";
 import type { InstantInput } from "../types/time.ts";
 import type { GenerateSlotsOptions, SlotContextInput } from "./contracts.ts";
 import { assertDurationWithinCap } from "./duration.ts";
-import { evaluateSlotCandidate } from "./evaluate-candidate.ts";
-import { generatePreparedSlots } from "./generate-slots.ts";
+import { evaluateManualCandidate, evaluateSlotCandidate } from "./evaluate-candidate.ts";
+import { createSlot, generatePreparedSlots } from "./generate-slots.ts";
 import { validateSlotInput } from "./validate-input.ts";
 import type { PreparedSlotInput } from "./validate-input.ts";
 
@@ -31,7 +31,7 @@ export type SlotRejectionReason =
   | "blocked_range_overlap"
   | "external_busy_overlap";
 
-/** Accepted generated slot, or expected rejection with its normalized requested start. */
+/** Accepted slot, or expected rejection with its normalized requested start. */
 export type ValidateBookingRequestResult =
   | { valid: true; slot: Slot }
   | {
@@ -56,7 +56,7 @@ function assertConfiguredDuration(duration: unknown, configuredMinutes: number):
 }
 
 /**
- * Accepts exclusively through generateSlots over [startsAt, startsAt + 1ms).
+ * Scheduled placement (default) accepts exclusively through generateSlots over [startsAt, startsAt + 1ms).
  * Diagnoses rejection with the same source grids and predicates, in order: notice,
  * window, grid, containment, stored conflict, external busy. Detail values are UTC
  * millisecond starts. Malformed inputs/configuration, duration mismatch and exhausted
@@ -66,11 +66,15 @@ function assertConfiguredDuration(duration: unknown, configuredMinutes: number):
  * Inherits generation limits/defaults and single-resource cardinality. Callers provide
  * complete stored blocked snapshots (including historical buffers); for rescheduling,
  * omit the original allocation. No reservation, mutation or clock read occurs.
- * Module-level only until the public-surface story publishes the root export.
+ *
+ * Trusted servers may specify manual placement to skip notice, booking window,
+ * grid and hours. This still validates the full input, rejects ended bookings
+ * (now >= endsAt) with MIN_NOTICE_VIOLATION, and checks both conflict snapshots
+ * with buffers. Never accept the placement option from end-user input.
  */
 export function validateBookingRequest(
   input: ValidateBookingRequestInput,
-  options?: GenerateSlotsOptions,
+  options?: GenerateSlotsOptions & { placement?: "scheduled" | "manual" },
 ): ValidateBookingRequestResult {
   if (!isRecord(input)) {
     throw invalid("invalid_slot_input", input);
@@ -88,6 +92,15 @@ export function validateBookingRequest(
 
   if (duration !== undefined) {
     assertConfiguredDuration(duration, prepared.bookingType.durationMinutes);
+  }
+
+  const placement = options?.placement;
+  if (placement === "manual") {
+    const rejection = evaluateManualCandidate(startMs, prepared);
+    return rejection ?? { valid: true, slot: createSlot(startMs, prepared) };
+  }
+  if (placement !== undefined && placement !== "scheduled") {
+    throw invalid("invalid_slot_input", placement);
   }
 
   const generated = generatePreparedSlots(prepared);

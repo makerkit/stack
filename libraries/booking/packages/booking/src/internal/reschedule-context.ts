@@ -4,6 +4,7 @@ import type { MetadataSchemas } from "../metadata.ts";
 import type { OperationOptions } from "../options.ts";
 import { invalidCommandResult } from "./command-result.ts";
 import type { OperationContext, ServiceContext } from "./context.ts";
+import { applySchedulingPolicy, type SchedulingOverrides } from "./scheduling-policy.ts";
 import { resolveSlotContext } from "./slot-context.ts";
 import type { SlotContext } from "./slot-context.ts";
 import { validationError } from "./validation.ts";
@@ -13,6 +14,7 @@ export async function readMovableBooking<Tx>(
   operation: OperationContext,
   id: string,
   options: OperationOptions<Tx> | undefined,
+  scheduling: SchedulingOverrides,
 ): Promise<Booking> {
   const booking = await context.adapter.read.bookings.get(
     { tenantId: operation.tenantId, id },
@@ -21,7 +23,13 @@ export async function readMovableBooking<Tx>(
   if (booking === null) throw new BookingError("NOT_FOUND", "Booking not found");
   if (booking.id !== id || booking.tenantId !== operation.tenantId) throw invalidCommandResult();
 
-  assertCanRescheduleBooking({ booking, now: operation.now });
+  assertCanRescheduleBooking({ booking, now: operation.now }, scheduling);
+  if (
+    booking.seriesId !== undefined &&
+    (scheduling.policy !== undefined || scheduling.placement !== undefined)
+  ) {
+    throw validationError("invalid_field", undefined, ["options"]);
+  }
   return booking;
 }
 
@@ -30,6 +38,7 @@ export async function resolveRescheduleContext<Tx>(
   tenantId: string,
   booking: Booking,
   options: OperationOptions<Tx> | undefined,
+  scheduling: SchedulingOverrides,
   destinationBookingTypeId?: string,
 ): Promise<SlotContext> {
   if (booking.allocations.length === 0) {
@@ -66,16 +75,19 @@ export async function resolveRescheduleContext<Tx>(
     ]);
   }
 
-  // A reschedule moves the booking; it never resizes it. The booked duration stays
-  // the one the customer agreed to, even if the type's duration was edited since.
-  // Every other rule (hours, grid, buffers, notice, window) is the current one.
-  return {
-    ...currentContext,
-    bookingType: {
-      ...currentContext.bookingType,
-      durationMinutes: bookedDurationMinutes(booking),
+  // The booked length survives type edits. Transfers must also preserve it in storage.
+  const durationMinutes = bookedDurationMinutes(booking);
+  const requested = scheduling.policy?.durationMinutes;
+  if (transfer && requested !== undefined && requested !== durationMinutes) {
+    throw validationError("duration_mismatch", requested, ["options", "policy", "durationMinutes"]);
+  }
+  return applySchedulingPolicy(
+    {
+      ...currentContext,
+      bookingType: { ...currentContext.bookingType, durationMinutes },
     },
-  };
+    scheduling,
+  );
 }
 
 /** Returns the stored booked length; only whole minutes can be validated by the engine. */

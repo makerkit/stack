@@ -140,7 +140,7 @@ Three optional fields change how a type accepts bookings. Each needs an adapter 
 
 ## Availability
 
-Supply exactly one range form. Instant ranges are half-open `[from, to)` and filter slot starts. Viewer dates are inclusive in the explicit IANA zone; actual local day boundaries account for DST and skipped dates. Slots retain the source schedule's grid and are ordered by UTC instant. Explicit duration must match the booking type. Checking does not reserve a slot; another request can win before creation.
+Supply exactly one range form. Instant ranges are half-open `[from, to)` and filter slot starts. Viewer dates are inclusive in the explicit IANA zone; actual local day boundaries account for DST and skipped dates. Slots retain the source schedule's grid and are ordered by UTC instant. An explicit input duration must match the effective duration. Checking does not reserve a slot; another request can win before creation.
 
 <!-- snippet:preamble -->
 
@@ -176,9 +176,27 @@ hours, including a full closure. Raw `expandSchedule` from `@makerkit/booking-co
 
 ### Find a time to move an existing booking
 
-`availability.listForReschedule` takes a `bookingId` and one range form, and returns `{ bookingVersion, slots }`. The booking must be confirmed and not yet started. Pass `bookingVersion` to `bookings.reschedule` as `expectedVersion`, as the example under [Bookings and history](#bookings-and-history) does.
+`availability.listForReschedule` takes a `bookingId` and one range form, and returns `{ bookingVersion, slots }`. The booking must be confirmed. A started booking requires `allowStarted: true`. Pass `bookingVersion` to `bookings.reschedule` as `expectedVersion`, as the example under [Bookings and history](#bookings-and-history) does.
 
-Authorize the caller for the booking before previewing its destinations. A preview keeps the booked duration, resource IDs and seats, applies current scheduling rules, and excludes the booking's own occupancy and quota usage. It runs no mutation callbacks. A move still checks its policy, version and available capacity when submitted.
+Authorize the caller for the booking before previewing its destinations. By default a preview keeps the booked duration, resource IDs and seats, applies current scheduling rules, and excludes the booking's own occupancy and quota usage. It runs no mutation callbacks. A move still checks its policy, version and available capacity when submitted.
+
+## Server scheduling options
+
+Authorize staff in the host application. Construct these options on the server and pass them as the second argument alongside `transaction` or `expectedVersion` where supported. Never forward a request body as options.
+
+| Option                | Operations                                                                      | Effect                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `allowStarted: true`  | `listForReschedule`, `reschedule`, `cancel`                                     | Skip only the original start cutoff. Status and version checks still apply.                             |
+| `policy`              | `list` and `check` on availability, `listForReschedule`, `create`, `reschedule` | Replace hours or duration for this call. Use the same policy on preview and write.                      |
+| `placement: "manual"` | `availability.check`, `bookings.create`, `bookings.reschedule`                  | Skip notice, booking window, grid and hours for a specific start. Lists always use scheduled placement. |
+
+Supply one `policy.schedule` for all assigned resources or a `policy.schedules` map keyed by resource ID. Each value has `timeZone`, `rules` and optional `overrides`. Omitting overrides clears exceptions for this call. The map must cover every candidate, including every active host in an unpinned round-robin pool. A pinned search or move needs only the selected resources. Stored schedules must still exist. Booking rechecks their versions on write. The host is responsible for freshness of externally supplied hours.
+
+`policy.durationMinutes` sets the length in whole minutes from 1 to 527,040. The slot interval stays unchanged. A move within the same booking type defaults to the booked length. A transfer must preserve it. The first argument's `durationMinutes` only asserts that the length matches.
+
+Manual placement may include a duration, but supplying replacement hours with it fails validation. In-progress visits are allowed until their exclusive end. Pending approvals still need a future start. Resource eligibility, buffers, capacity and booking limits always apply. Holds, recurring creation and moves of series members reject policy and placement options.
+
+Before hooks receive isolated copies of the supplied `policy`, `placement` and `allowStarted` on their context. Booking saves the resulting interval and allocations. The options do not become stored configuration. See [the walk-in example](../../README.md#book-a-walk-in-and-correct-its-time).
 
 ## Capacity and seats
 
@@ -211,7 +229,7 @@ Every write also accepts an optional `idempotencyKey`. `confirm`, `approve`, `re
 Storage rechecks inclusive minimum notice
 and the original start after lock waits. Use the same clock in the service and
 adapter for simulations. With an injected clock, a query-only PostgreSQL executor
-can check ordinary writes only at dispatch. At exactly the original start, cancel and reschedule fail with `INVALID_TRANSITION/booking_started`. Reschedule preserves ID, attendees, metadata, creation time and booked duration, and validates the destination against current rules. Use `destinationBookingTypeId` on both `availability.listForReschedule` and `bookings.reschedule` to transfer a standalone confirmed booking to a different collective type without approval. The destination type governs the new allocations and rules. Editing a booking type's duration affects new bookings only: an existing booking keeps its booked duration when rescheduled, while the current hours, slot grid, buffers, notice and window still apply.
+can check ordinary writes only at dispatch. By default, at the original start, cancel and reschedule fail with `INVALID_TRANSITION/booking_started`. Reschedule preserves ID, attendees, metadata, creation time and booked duration, and validates the destination against current rules. Use `destinationBookingTypeId` on both `availability.listForReschedule` and `bookings.reschedule` to transfer a standalone confirmed booking to a different collective type without approval. The destination type governs the new allocations and rules. Editing a booking type's duration affects new bookings only: an existing booking keeps its booked duration when rescheduled, while the current hours, slot grid, buffers, notice and window still apply.
 
 <!-- snippet:preamble -->
 
@@ -344,7 +362,7 @@ const approved = await tenant.bookings.approve(
 
 Keys are scoped by tenant and operation (`bookings.create`, `bookings.hold`, `bookings.confirm`, `bookings.approve`, `bookings.reject`, `bookings.cancel`, `bookings.reschedule`, `bookings.createRecurring`). Successful claims last 24 hours from the service operation clock; failures leave no claim. Active-claim lookup uses adapter wall time. If a keyed operation’s expiry is already in the past because its service clock lags, it fails with `VALIDATION_FAILED` / `idempotency_clock_skew`. Give the adapter the service's clock (`memoryAdapter({ clock })`, `postgresAdapter(executor, { clock })`), or keep the service clock aligned with adapter time. Expired claims stop replaying even before purge; reuse then represents a new attempt.
 
-Hash version 1 is lowercase SHA-256 of UTF-8 canonical JSON. Object keys sort recursively in UTF-16 order; array order is preserved. Instants normalize to UTC milliseconds. Omitted attendees and metadata become `[]` and `{}` (including attendee metadata). Other absent optional fields are omitted. Explicit resource, duration, attendee optional fields, cancellation reason and caller `expectedVersion` remain distinguishable from omission. Raw validated metadata is hashed before schema transformation. Create hashes booking type, start, attendees, metadata and supplied resource/duration; cancel hashes ID and supplied reason; reschedule hashes ID and normalized destination start. Keys, tenant (already scoped), generated IDs/events, clock, resolved configuration and transaction handles are excluded.
+Hash version 1 is lowercase SHA-256 of UTF-8 canonical JSON. Object keys sort recursively in UTF-16 order; array order is preserved. Instants normalize to UTC milliseconds. Omitted attendees and metadata become `[]` and `{}` (including attendee metadata). Other absent optional fields are omitted. Explicit resource, duration, attendee optional fields, cancellation reason and caller `expectedVersion` remain distinguishable from omission. Raw validated metadata is hashed before schema transformation. Create hashes booking type, start, attendees, metadata and supplied resource/duration; cancel hashes ID and supplied reason; reschedule hashes ID and normalized destination start. An explicit policy duration, manual placement and permission to edit a started booking also count toward request identity. Replacement hours are configuration, so a successful request replays even if those hours change. Keys, tenant (already scoped), generated IDs/events, clock, resolved configuration and transaction handles are excluded.
 
 A matching active claim returns the original booking in its **current state**, before mutable eligibility/version checks, without appending an event. Recurring replay returns the current members in occurrence order. A changed request with the same key raises `IDEMPOTENCY_KEY_REUSED`.
 

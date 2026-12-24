@@ -312,3 +312,125 @@ describe("US008 request validation (ADR-0005/0006; S1/I5/I6/I7)", () => {
     }
   });
 });
+
+describe("trusted manual placement", () => {
+  const manual = { placement: "manual" } as const;
+
+  it.each([
+    ["min_notice", { now: "2026-06-01T09:59:59.999Z" }],
+    ["outside_booking_window", { startsAt: "2027-06-01T09:00Z" }],
+    ["off_grid", { startsAt: "2026-06-01T09:07:12.345Z" }],
+    [
+      "outside_availability",
+      {
+        startsAt: "2026-06-01T16:00Z",
+        bookingType: { ...request().bookingType, durationMinutes: 90, slotIntervalMinutes: 60 },
+      },
+    ],
+  ] as const)("skips %s only through trusted options", (reason, overrides) => {
+    const value = { ...input(overrides), placement: "manual" };
+    const scheduled = validateBookingRequest(value);
+    expect(scheduled).toMatchObject({ valid: false, details: { reason } });
+    expect(validateBookingRequest(value, { placement: "scheduled" })).toEqual(scheduled);
+    expect(validateBookingRequest(value, manual)).toEqual({
+      valid: true,
+      slot: {
+        startsAt: new Date(value.startsAt).toISOString(),
+        endsAt: new Date(
+          toEpochMs(value.startsAt) + value.bookingType.durationMinutes * 60_000,
+        ).toISOString(),
+        resourceIds: ["resource"],
+      },
+    });
+  });
+
+  it("does not expand schedules or enumerate starts for manual placement", () => {
+    const value = input({
+      bookingType: { ...request().bookingType, durationMinutes: 527_040 },
+      schedule: {
+        timeZone: "UTC",
+        rules: ([1, 2, 3, 4, 5, 6, 7] as const).map((weekday) => ({
+          weekday,
+          start: "00:00",
+          end: "24:00",
+        })),
+        overrides: [],
+      },
+    });
+    const limits = { maxIntervals: 8 };
+    expect(() => validateBookingRequest(value, limits)).toThrowError(
+      expect.objectContaining({
+        details: expect.objectContaining({ reason: "expansion_too_large" }),
+      }),
+    );
+    expect(validateBookingRequest(value, { ...manual, ...limits }).valid).toBe(true);
+  });
+
+  it.each(["2026-06-01T10:00:00.000Z", "2026-06-01T10:00:00.001Z"])(
+    "refuses an ended booking before conflicts even with a trailing buffer at %s",
+    (now) => {
+      const bookingType = { ...request().bookingType, bufferAfterMinutes: 5 };
+      expect(
+        validateBookingRequest(input({ now, bookingType, blocked: conflict }), manual),
+      ).toEqual({
+        valid: false,
+        code: "MIN_NOTICE_VIOLATION",
+        details: { reason: "min_notice", value: "2026-06-01T09:00:00.000Z" },
+      });
+    },
+  );
+
+  it("checks both buffers, stored conflicts first, and permits half-open adjacency", () => {
+    const bookingType = { ...request().bookingType, bufferBeforeMinutes: 5, bufferAfterMinutes: 5 };
+    const before = {
+      startMs: toEpochMs("2026-06-01T08:00Z"),
+      endMs: toEpochMs("2026-06-01T08:55Z"),
+    };
+    const after = {
+      startMs: toEpochMs("2026-06-01T10:05Z"),
+      endMs: toEpochMs("2026-06-01T11:00Z"),
+    };
+    const value = input({ bookingType, blocked: [before], externalBusy: [after] });
+    expect(validateBookingRequest(value, manual).valid).toBe(true);
+    after.startMs -= 1;
+    expect(validateBookingRequest(value, manual)).toMatchObject({
+      valid: false,
+      code: "SLOT_UNAVAILABLE",
+      details: { reason: "external_busy_overlap" },
+    });
+    before.endMs += 1;
+    expect(validateBookingRequest(value, manual)).toMatchObject({
+      valid: false,
+      code: "SLOT_UNAVAILABLE",
+      details: { reason: "blocked_range_overlap" },
+    });
+  });
+
+  it.each([false, "force", null])("rejects malformed placement %#", (placement) => {
+    expect(() =>
+      validateBookingRequest(input(), { placement: placement as "manual" }),
+    ).toThrowError(
+      expect.objectContaining({
+        code: "VALIDATION_FAILED",
+        details: expect.objectContaining({ reason: "invalid_slot_input" }),
+      }),
+    );
+  });
+
+  it.each([
+    ["out_of_range", { bookingType: { ...request().bookingType, durationMinutes: 527_041 } }],
+    ["duration_mismatch", { durationMinutes: 30 }],
+    ["invalid_resource_ids", { resourceIds: [] }],
+    ["invalid_interval", { externalBusy: [{ startMs: 2, endMs: 1 }] }],
+    ["invalid_booking_rule", { bookingType: { ...request().bookingType, slotIntervalMinutes: 0 } }],
+  ] as const)("still validates %s before the end cutoff", (reason, overrides) => {
+    expect(() =>
+      validateBookingRequest(input({ ...overrides, now: "2027-01-01T00:00Z" }), manual),
+    ).toThrowError(
+      expect.objectContaining({
+        code: "VALIDATION_FAILED",
+        details: expect.objectContaining({ reason }),
+      }),
+    );
+  });
+});

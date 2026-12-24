@@ -1,3 +1,4 @@
+import { applySchedulingPolicy, readSchedulingOptions } from "../../internal/scheduling-policy.ts";
 import { filterSlotsByBookingLimits } from "../../internal/booking-limits.ts";
 import { approvalWindowClosed, assertApprovalsSupported } from "../../internal/approvals.ts";
 import { capacityBlockedRanges, MAX_BUSY_RANGES_PER_RESOURCE } from "../../internal/capacity.ts";
@@ -62,6 +63,7 @@ export function createAvailabilityList<Tx>(
 ): AvailabilityNamespace<Tx>["list"] {
   return async (input, options) => {
     input = snapshotInput(input);
+    const scheduling = readSchedulingOptions(options, "list");
     options = validateOperationOptions(context, options);
     const search = normalizeSearchRange(input, context.maxRangeDays);
     if (input.durationMinutes !== undefined) {
@@ -69,7 +71,10 @@ export function createAvailabilityList<Tx>(
     }
 
     const operation = createOperationContext(context, tenantId);
-    const slotContext = await resolveSlotContext(context, tenantId, input, options);
+    const slotContext = applySchedulingPolicy(
+      await resolveSlotContext(context, tenantId, input, options),
+      scheduling,
+    );
     if (slotContext.bookingType.requiresConfirmation) assertApprovalsSupported(context);
     validateBookingDuration(slotContext.bookingType.durationMinutes);
     if (
@@ -89,6 +94,7 @@ export function createRescheduleAvailabilityList<Tx>(
 ): AvailabilityNamespace<Tx>["listForReschedule"] {
   return async (input, options) => {
     input = snapshotInput(input);
+    const scheduling = readSchedulingOptions(options, "listForReschedule");
     options = validateOperationOptions(context, options);
     assertIdentifier(input.bookingId, ["bookingId"]);
     if (input.destinationBookingTypeId !== undefined) {
@@ -96,12 +102,19 @@ export function createRescheduleAvailabilityList<Tx>(
     }
     const search = normalizeSearchRange(input, context.maxRangeDays);
     const operation = createOperationContext(context, tenantId);
-    const booking = await readMovableBooking(context, operation, input.bookingId, options);
+    const booking = await readMovableBooking(
+      context,
+      operation,
+      input.bookingId,
+      options,
+      scheduling,
+    );
     const slotContext = await resolveRescheduleContext(
       context,
       tenantId,
       booking,
       options,
+      scheduling,
       input.destinationBookingTypeId,
     );
 

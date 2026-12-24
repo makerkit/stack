@@ -12,7 +12,12 @@ import {
   createRescheduleAvailabilityList,
 } from "../services/availability/list.ts";
 import { createAvailabilityCheck } from "../services/availability/check.ts";
-import type { OperationOptions } from "../options.ts";
+import type {
+  OperationOptions,
+  SchedulingPolicy,
+  PlacementOptions,
+  StartedBookingOptions,
+} from "../options.ts";
 
 /** Half-open instant range `[from, to)`. */
 export interface InstantRangeInput {
@@ -60,25 +65,28 @@ export interface AvailabilityNamespace<in out Tx> {
   /** Lists common slots for collective types and the union of eligible host slots for round-robin types.
    * Resource IDs use UTF-8 byte order. Candidate attempts, schedule expansion and busy ranges each have a per-resource cap equal to the smaller
    * of 100,000 and 200,000 divided by the resource count, rounded down.
-   * Enforces elapsed maxRangeDays (default 62), engine budgets and the configured duration.
+   * Enforces elapsed maxRangeDays (default 62), engine budgets and the effective duration after applying the optional server policy.
    * Throws `VALIDATION_FAILED`, `NOT_FOUND`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  list(input: ListAvailabilityInput, options?: OperationOptions<Tx>): Promise<{ slots: Slot[] }>;
-  /** Lists moves for a future confirmed booking using its booked duration and seats. Defaults to the original type and resources.
+  list(
+    input: ListAvailabilityInput,
+    options?: OperationOptions<Tx> & { policy?: SchedulingPolicy },
+  ): Promise<{ slots: Slot[] }>;
+  /** Lists moves for a confirmed booking. Preserves seats and defaults to the booked duration, type and resources. Started bookings require allowStarted.
    * Excludes its own occupancy and quota usage. Pass bookingVersion as expectedVersion to reschedule.
    * Reads do not invoke mutation hooks. A subsequent write rechecks policy, version and availability.
    * Throws `INVALID_TRANSITION`, `NOT_FOUND`, `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   listForReschedule(
     input: ListRescheduleAvailabilityInput,
-    options?: OperationOptions<Tx>,
+    options?: OperationOptions<Tx> & StartedBookingOptions & { policy?: SchedulingPolicy },
   ): Promise<{ bookingVersion: number; slots: Slot[] }>;
   /** Checks a start against the same rules and stored conflicts as listing, without reserving it.
    * Expected unavailability returns its rejection code; acceptance returns a null reason.
-   * An explicit duration must match the configured duration.
+   * An explicit duration must match the effective duration. Manual placement checks a specific start without listing slots.
    * Malformed input/configuration and infrastructure failures throw, including
    * `VALIDATION_FAILED`, `NOT_FOUND`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   check(
     input: CheckAvailabilityInput,
-    options?: OperationOptions<Tx>,
+    options?: PlacementOptions<Tx>,
   ): Promise<{ available: boolean; reason: BookingErrorCode | null }>;
 }
 

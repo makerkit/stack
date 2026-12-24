@@ -3,7 +3,7 @@ import { createInvalidInputError, isRecord } from "../internal/guards.ts";
 import { canTransition, isBookingStatus } from "../lifecycle.ts";
 import { toEpochMs } from "../time/instant.ts";
 import { describeInput } from "../time/validation.ts";
-import type { BookingGuardInput } from "./guard-contracts.ts";
+import { readAllowStarted, type BookingGuardInput } from "./guard-contracts.ts";
 
 /** Trusted server-side cancellation policy; never populate from untrusted end-user input. */
 export interface CancelBookingGuardOptions {
@@ -25,13 +25,7 @@ export function assertCanCancelBooking(
   input: BookingGuardInput,
   options?: CancelBookingGuardOptions,
 ): { allowed: true } {
-  if (options !== undefined && !isRecord(options)) {
-    throw invalid("invalid_booking_guard", options);
-  }
-
-  if (options?.allowStarted !== undefined && typeof options.allowStarted !== "boolean") {
-    throw invalid("invalid_booking_guard", options.allowStarted);
-  }
+  const allowStarted = readAllowStarted(options, invalid);
 
   if (!isRecord(input) || !isRecord(input.booking)) {
     throw invalid("invalid_booking_guard", input);
@@ -52,7 +46,7 @@ export function assertCanCancelBooking(
     });
   }
 
-  if (options?.allowStarted !== true && nowMs >= startsAtMs) {
+  if (!allowStarted && nowMs >= startsAtMs) {
     throw new BookingError("INVALID_TRANSITION", "Started booking cannot be cancelled", {
       details: { reason: "booking_started", value: describeInput(booking.startsAt) },
     });

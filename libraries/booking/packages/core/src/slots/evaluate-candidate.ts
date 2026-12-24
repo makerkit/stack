@@ -1,7 +1,7 @@
 import { fromEpochMs } from "../time/instant.ts";
 import type { IntervalMs } from "../types/time.ts";
 import { isBookedRangeAvailable } from "./availability.ts";
-import { findBlockedConflict } from "./blocked.ts";
+import { findBlockedConflict, prepareBlockedRanges } from "./blocked.ts";
 import { checkBookingWindow } from "./booking-window.ts";
 import { findExternalBusyConflict } from "./external-busy.ts";
 import { checkMinimumNotice } from "./notice.ts";
@@ -87,10 +87,35 @@ export function evaluateSlotCandidate(
     return rejectCandidate(startMs, "OUTSIDE_AVAILABILITY", "outside_availability");
   }
 
+  return evaluateConflicts(input);
+}
+
+/** Manual placement admits an in-progress booking until its exclusive end. */
+export function evaluateManualCandidate(
+  startMs: number,
+  prepared: PreparedSlotInput,
+): SlotCandidateRejection | undefined {
+  if (prepared.nowMs >= startMs + prepared.durationMs) {
+    return rejectCandidate(startMs, "MIN_NOTICE_VIOLATION", "min_notice");
+  }
+
+  return evaluateConflicts({
+    startMs,
+    prepared,
+    blocked: prepareBlockedRanges(prepared.blocked),
+    externalBusy: prepareBlockedRanges(prepared.externalBusy),
+  });
+}
+
+function evaluateConflicts(
+  input: Pick<SlotCandidateEvaluationInput, "startMs" | "prepared" | "blocked" | "externalBusy">,
+): SlotCandidateRejection | undefined {
+  const { startMs, prepared } = input;
+
   // Only the candidate gets the current buffers; stored bounds already carry theirs.
   const bufferedRange = {
     startMs: startMs - prepared.bufferBeforeMs,
-    endMs: bookedRange.endMs + prepared.bufferAfterMs,
+    endMs: startMs + prepared.durationMs + prepared.bufferAfterMs,
   };
 
   if (findBlockedConflict(bufferedRange, input.blocked) !== undefined) {

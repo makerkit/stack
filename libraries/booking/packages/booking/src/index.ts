@@ -58,7 +58,14 @@ export type {
   BookingConfig,
   BookingService,
 } from "./create-booking.ts";
-export type { OperationOptions, MutationOptions } from "./options.ts";
+export type {
+  OperationOptions,
+  MutationOptions,
+  SchedulingPolicy,
+  ScheduleInput,
+  PlacementOptions,
+  StartedBookingOptions,
+} from "./options.ts";
 export type { MetadataSchemas, BookingMetadataInput, BookingMetadataOutput } from "./metadata.ts";
 export type {
   ResourcesNamespace,

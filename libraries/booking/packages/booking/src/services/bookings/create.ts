@@ -1,3 +1,9 @@
+import {
+  applySchedulingPolicy,
+  readSchedulingOptions,
+  schedulingIdentity,
+  type SchedulingOverrides,
+} from "../../internal/scheduling-policy.ts";
 import { executeBookingMutation } from "../../internal/booking-mutation.ts";
 import { approvalWindowClosed, assertApprovalsSupported } from "../../internal/approvals.ts";
 import { afterBooking, assertAfterHookScope, beforeBooking } from "../../internal/booking-hooks.ts";
@@ -70,6 +76,7 @@ function createReservation<Tx, MIn extends JsonObject, MOut extends JsonObject>(
 ): BookingsNamespace<Tx, MIn, MOut>["create"] {
   return async (input, options) => {
     input = snapshotInput(input);
+    const scheduling = readSchedulingOptions(options, hold ? "hold" : "create");
     options = validateOperationOptions(context, options);
     let holdTtlMinutes: number | undefined;
     if (hold) {
@@ -82,7 +89,7 @@ function createReservation<Tx, MIn extends JsonObject, MOut extends JsonObject>(
       hold ? "bookings.hold" : "bookings.create",
       input.idempotencyKey,
       holdTtlMinutes === undefined
-        ? prepared.request
+        ? { ...prepared.request, ...schedulingIdentity(scheduling) }
         : { ...prepared.request, ttlMinutes: holdTtlMinutes },
     );
     const replay = await replayIdempotency(context, tenantId, idempotency, options);
@@ -100,10 +107,15 @@ function createReservation<Tx, MIn extends JsonObject, MOut extends JsonObject>(
         prepared.startsAt,
         holdTtlMinutes,
         options,
+        scheduling,
       );
       const result = await writeUnderCurrentConfiguration(
         prepared.startsAt,
-        () => resolveSlotContext(context, tenantId, prepared.input, options),
+        async () =>
+          applySchedulingPolicy(
+            await resolveSlotContext(context, tenantId, prepared.input, options),
+            scheduling,
+          ),
         (slotContext) =>
           executeBookingCreate(context, prepared, {
             startsAt: prepared.startsAt,
@@ -160,6 +172,7 @@ export async function prepareReservationMetadata<Tx>(
   startsAt: string,
   ttlMinutes?: number,
   options?: OperationOptions<Tx>,
+  scheduling?: SchedulingOverrides,
 ): Promise<JsonObject> {
   const { input, operation, rawMetadata, requestAttendees } = prepared;
   const payload = {
@@ -174,7 +187,14 @@ export async function prepareReservationMetadata<Tx>(
   };
   const result =
     ttlMinutes === undefined
-      ? await beforeBooking(context, "booking.create", operation.tenantId, payload, options)
+      ? await beforeBooking(
+          context,
+          "booking.create",
+          operation.tenantId,
+          payload,
+          options,
+          scheduling,
+        )
       : await beforeBooking(
           context,
           "booking.hold",

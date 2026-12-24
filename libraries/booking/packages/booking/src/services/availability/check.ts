@@ -1,3 +1,4 @@
+import { applySchedulingPolicy, readSchedulingOptions } from "../../internal/scheduling-policy.ts";
 import { bookingLimitReached } from "../../internal/booking-limits.ts";
 import { approvalWindowClosed, assertApprovalsSupported } from "../../internal/approvals.ts";
 import { parseInstant } from "@makerkit/booking-core";
@@ -21,6 +22,7 @@ export function createAvailabilityCheck<Tx>(
 ): AvailabilityNamespace<Tx>["check"] {
   return async (input, options) => {
     input = snapshotInput(input);
+    const scheduling = readSchedulingOptions(options, "check");
     options = validateOperationOptions(context, options);
     const startsAt = parseField(input.startsAt, ["startsAt"], parseInstant);
     if (input.durationMinutes !== undefined) {
@@ -28,7 +30,10 @@ export function createAvailabilityCheck<Tx>(
     }
 
     const operation = createOperationContext(context, tenantId);
-    const slotContext = await resolveSlotContext(context, tenantId, input, options);
+    const slotContext = applySchedulingPolicy(
+      await resolveSlotContext(context, tenantId, input, options),
+      scheduling,
+    );
     if (slotContext.bookingType.requiresConfirmation) assertApprovalsSupported(context);
     validateBookingDuration(slotContext.bookingType.durationMinutes);
     if (

@@ -1,3 +1,4 @@
+import type { Slot } from "../types/entities.ts";
 import { fromEpochMs } from "../time/instant.ts";
 import type { GenerateSlotsInput, GenerateSlotsOptions, GenerateSlotsResult } from "./contracts.ts";
 import { prepareSlotAvailability } from "./availability.ts";
@@ -63,12 +64,17 @@ export function generatePreparedSlots(prepared: PreparedSlotInput) {
     });
     if (rejection !== undefined) continue;
 
-    slots.push({
-      startsAt: fromEpochMs(startMs),
-      endsAt: fromEpochMs(startMs + prepared.durationMs),
-      resourceIds: [...prepared.resourceIds],
-    });
+    slots.push(createSlot(startMs, prepared));
   }
 
   return { slots, availability, starts, windowEndMs, blocked, externalBusy };
+}
+
+/** Materialize the same normalized, independently owned slot for either placement. */
+export function createSlot(startMs: number, prepared: PreparedSlotInput): Slot {
+  return {
+    startsAt: fromEpochMs(startMs),
+    endsAt: fromEpochMs(startMs + prepared.durationMs),
+    resourceIds: [...prepared.resourceIds],
+  };
 }

@@ -348,6 +348,59 @@ describe("configuration and admission decisions after lock waits", () => {
     },
   );
 
+  it.each(["create", "reschedule"] as const)(
+    "rolls back manual %s if publication waits until the requested interval ends",
+    async (action) => {
+      await withInstall(async (pool, schema) => {
+        const clock = fakeClock("2099-01-02T08:59:59.999Z");
+        const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
+        const table = quoteIdent(schema);
+        const original =
+          action === "reschedule"
+            ? await client.bookings.create({ bookingTypeId, startsAt: "2099-01-02T10:00:00Z" })
+            : undefined;
+        if (!original) {
+          await pool.query(
+            `INSERT INTO ${table}.booking_event_heads (tenant_id,last_position) VALUES ('tenant',1)`,
+          );
+        }
+
+        // Only the duration override keeps this walk-in in progress at dispatch.
+        const input = { startsAt: "2099-01-02T08:15:00Z", idempotencyKey: "walk-in" };
+        const options = { placement: "manual", policy: { durationMinutes: 45 } } as const;
+        await expect(
+          whileLocked(
+            pool,
+            async (writer) => {
+              await writer.query(
+                `SELECT * FROM ${table}.booking_event_heads WHERE tenant_id='tenant' FOR UPDATE`,
+              );
+            },
+            () =>
+              original
+                ? client.bookings.reschedule({ id: original.id, ...input }, options)
+                : client.bookings.create({ bookingTypeId, ...input }, options),
+            () => clock.set("2099-01-02T09:00:00Z"),
+          ),
+        ).rejects.toMatchObject({
+          code: "MIN_NOTICE_VIOLATION",
+          details: { reason: "min_notice" },
+        });
+        expect((await client.bookings.list()).items).toEqual(original ? [original] : []);
+        const counts = await pool.query(
+          `SELECT (SELECT count(*)::int FROM ${table}.allocations) AS allocations,
+                  (SELECT count(*)::int FROM ${table}.booking_events) AS events,
+                  (SELECT count(*)::int FROM ${table}.booking_events_pending) AS pending,
+                  (SELECT count(*)::int FROM ${table}.idempotency_keys) AS claims`,
+        );
+        const retained = original ? 1 : 0;
+        expect(counts.rows).toEqual([
+          { allocations: retained, events: retained, pending: 0, claims: 0 },
+        ]);
+      });
+    },
+  );
+
   it("rolls back a pending create when a lock wait consumes its approval window", async () => {
     await withInstall(async (pool, schema) => {
       const clock = fakeClock("2099-01-02T08:59:59.999Z");
@@ -383,6 +436,41 @@ describe("configuration and admission decisions after lock waits", () => {
 });
 
 describe("an injected clock decides storage time on PostgreSQL 14/16/18", () => {
+  it("keeps a walk-in's identity and history through staff reschedule and cancellation", async () => {
+    await withInstall(async (pool, schema) => {
+      const clock = fakeClock("2099-01-02T08:50:00Z");
+      const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
+      const walkIn = await client.bookings.create(
+        { bookingTypeId, startsAt: "2099-01-02T08:15:00Z" },
+        { placement: "manual", policy: { durationMinutes: 45 } },
+      );
+      expect(walkIn).toMatchObject({ status: "confirmed", endsAt: "2099-01-02T09:00:00.000Z" });
+
+      const id = walkIn.id;
+      const move = { id, startsAt: "2099-01-02T10:00:00.000Z" };
+      const started = { code: "INVALID_TRANSITION", details: { reason: "booking_started" } };
+      await expect(client.bookings.reschedule(move)).rejects.toMatchObject(started);
+      const moved = await client.bookings.reschedule(move, {
+        allowStarted: true,
+        expectedVersion: walkIn.version,
+      });
+      expect(moved).toMatchObject({ id, startsAt: move.startsAt, version: 2 });
+
+      clock.set(move.startsAt);
+      await expect(client.bookings.cancel({ id })).rejects.toMatchObject(started);
+      const cancelled = await client.bookings.cancel(
+        { id },
+        { allowStarted: true, expectedVersion: moved.version },
+      );
+      expect(cancelled).toMatchObject({ id, status: "cancelled", version: 3 });
+      expect((await client.bookings.history({ id })).events.map(({ type }) => type)).toEqual([
+        "created",
+        "rescheduled",
+        "cancelled",
+      ]);
+    });
+  });
+
   it("accepts and replays an idempotency key while the fake clock is behind the database", async () => {
     await withInstall(async (pool, schema) => {
       const clock = fakeClock("2026-11-16T08:00:00.000Z");

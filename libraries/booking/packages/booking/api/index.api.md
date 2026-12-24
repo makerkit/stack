@@ -24,6 +24,37 @@ interface OperationOptions<in out Tx = never> {
 interface MutationOptions<in out Tx = never> extends OperationOptions<Tx> {
   expectedVersion?: number;
 }
+/** Complete replacement hours. Omitted overrides clear the stored exceptions for this call. */
+type ScheduleInput = Pick<Schedule$1, "timeZone" | "rules"> & {
+  overrides?: Schedule$1["overrides"];
+};
+/** Host-supplied rules for one evaluation. A schedule map must cover every candidate resource ID. */
+type SchedulingPolicy = {
+  /** Replaces the type's duration or the booked duration on a move. Limited to 366 days. */
+  durationMinutes?: number;
+} & ({
+  schedule?: ScheduleInput;
+  schedules?: never;
+} | {
+  schedule?: never;
+  schedules: Record<string, ScheduleInput>;
+});
+/** Trusted options for one specific start. Manual placement skips hours, grid, notice and window. */
+type PlacementOptions<Tx = never> = OperationOptions<Tx> & ({
+  placement?: "scheduled";
+  policy?: SchedulingPolicy;
+} | {
+  placement: "manual";
+  policy?: {
+    durationMinutes?: number;
+    schedule?: never;
+    schedules?: never;
+  };
+});
+/** Trusted permission to skip the original start cutoff. Status eligibility still applies. */
+interface StartedBookingOptions {
+  allowStarted?: boolean;
+}
 /** Standard Schema validators; more entity keys may be added in future versions. */
 interface MetadataSchemas {
   booking?: StandardSchemaV1<JsonObject$1, JsonObject$1> | undefined;
@@ -89,25 +120,29 @@ interface AvailabilityNamespace<in out Tx> {
   /** Lists common slots for collective types and the union of eligible host slots for round-robin types.
    * Resource IDs use UTF-8 byte order. Candidate attempts, schedule expansion and busy ranges each have a per-resource cap equal to the smaller
    * of 100,000 and 200,000 divided by the resource count, rounded down.
-   * Enforces elapsed maxRangeDays (default 62), engine budgets and the configured duration.
+   * Enforces elapsed maxRangeDays (default 62), engine budgets and the effective duration after applying the optional server policy.
    * Throws `VALIDATION_FAILED`, `NOT_FOUND`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  list(input: ListAvailabilityInput, options?: OperationOptions<Tx>): Promise<{
+  list(input: ListAvailabilityInput, options?: OperationOptions<Tx> & {
+    policy?: SchedulingPolicy;
+  }): Promise<{
     slots: Slot$1[];
   }>;
-  /** Lists moves for a future confirmed booking using its booked duration and seats. Defaults to the original type and resources.
+  /** Lists moves for a confirmed booking. Preserves seats and defaults to the booked duration, type and resources. Started bookings require allowStarted.
    * Excludes its own occupancy and quota usage. Pass bookingVersion as expectedVersion to reschedule.
    * Reads do not invoke mutation hooks. A subsequent write rechecks policy, version and availability.
    * Throws `INVALID_TRANSITION`, `NOT_FOUND`, `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  listForReschedule(input: ListRescheduleAvailabilityInput, options?: OperationOptions<Tx>): Promise<{
+  listForReschedule(input: ListRescheduleAvailabilityInput, options?: OperationOptions<Tx> & StartedBookingOptions & {
+    policy?: SchedulingPolicy;
+  }): Promise<{
     bookingVersion: number;
     slots: Slot$1[];
   }>;
   /** Checks a start against the same rules and stored conflicts as listing, without reserving it.
    * Expected unavailability returns its rejection code; acceptance returns a null reason.
-   * An explicit duration must match the configured duration.
+   * An explicit duration must match the effective duration. Manual placement checks a specific start without listing slots.
    * Malformed input/configuration and infrastructure failures throw, including
    * `VALIDATION_FAILED`, `NOT_FOUND`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  check(input: CheckAvailabilityInput, options?: OperationOptions<Tx>): Promise<{
+  check(input: CheckAvailabilityInput, options?: PlacementOptions<Tx>): Promise<{
     available: boolean;
     reason: BookingErrorCode$1 | null;
   }>;
@@ -191,8 +226,8 @@ interface BookingHistoryInput {
 }
 /** Tenant-scoped booking operations preserving validator input and output metadata. */
 interface BookingsNamespace<in out Tx, MIn extends JsonObject$1, MOut extends JsonObject$1> {
-  /** Creates a confirmed or pending booking with snapshotted buffers and ordered attendees. Matching active idempotency claims replay the booking in its current state without another event. Throws `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `INVALID_TRANSITION`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  create(input: CreateBookingInput<MIn>, options?: OperationOptions<Tx>): Promise<Booking$1<MOut>>;
+  /** Creates a confirmed or pending booking with snapshotted buffers and ordered attendees. Only trusted server code should set policy or manual placement. Matching active idempotency claims replay the booking in its current state without another event. Throws `VALIDATION_FAILED`, `NOT_FOUND`, `VERSION_CONFLICT`, `INVALID_TRANSITION`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  create(input: CreateBookingInput<MIn>, options?: PlacementOptions<Tx>): Promise<Booking$1<MOut>>;
   /** Reserves the selected resources as a timed hold with the usual capacity, quota and availability checks. */
   hold(input: HoldBookingInput<MIn>, options?: OperationOptions<Tx>): Promise<Booking$1<MOut>>;
   /** Confirms a held booking strictly before its deadline, preserving allocations and seats. */
@@ -207,10 +242,10 @@ interface BookingsNamespace<in out Tx, MIn extends JsonObject$1, MOut extends Js
   get(input: GetBookingInput, options?: OperationOptions<Tx>): Promise<Booking$1<MOut>>;
   /** Lists bookings ordered by start then ID, using opaque filter-bound cursors. Limits default to 50 and must be integers in 1..100. Ranges select overlapping booked intervals. Stored metadata is returned unchanged. Throws `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   list(input?: ListBookingsInput, options?: OperationOptions<Tx>): Promise<Page$1<Booking$1<MOut>>>;
-  /** Cancels a held, pending or confirmed booking before its start and releases allocations atomically. Matching idempotent retries return current state without another event. Throws `INVALID_TRANSITION` (details.reason: "booking_started"), `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  cancel(input: CancelBookingInput, options?: MutationOptions<Tx>): Promise<Booking$1<MOut>>;
-  /** Moves the original resources by default. Pass destinationBookingTypeId to move a standalone confirmed booking to another collective type without approval. The booking ID, duration and seats stay the same. Throws `INVALID_TRANSITION`, `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
-  reschedule(input: RescheduleBookingInput, options?: MutationOptions<Tx>): Promise<Booking$1<MOut>>;
+  /** Cancels a held, pending or confirmed booking and releases allocations atomically. At or after its start, requires allowStarted. Matching idempotent retries return current state without another event. Throws `INVALID_TRANSITION` (details.reason: "booking_started"), `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  cancel(input: CancelBookingInput, options?: MutationOptions<Tx> & StartedBookingOptions): Promise<Booking$1<MOut>>;
+  /** Moves the original resources with the booked duration by default. Started bookings require allowStarted. A policy can resize a standalone move within the same type. Pass destinationBookingTypeId to move a standalone confirmed booking to another collective type without approval. The booking ID, duration and seats stay the same. Throws `INVALID_TRANSITION`, `VERSION_CONFLICT`, `NOT_FOUND`, `VALIDATION_FAILED`, `SLOT_UNAVAILABLE`, `OUTSIDE_AVAILABILITY`, `MIN_NOTICE_VIOLATION`, `OUTSIDE_BOOKING_WINDOW`, `IDEMPOTENCY_KEY_REUSED`, `CONCURRENCY_RETRY_EXHAUSTED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
+  reschedule(input: RescheduleBookingInput, options?: MutationOptions<Tx> & PlacementOptions<Tx> & StartedBookingOptions): Promise<Booking$1<MOut>>;
   /** Gets exactly the committed events ordered by timestamp then ID; throws tenant-local `NOT_FOUND`, `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   history(input: BookingHistoryInput, options?: OperationOptions<Tx>): Promise<{
     events: BookingEvent$1[];
@@ -218,6 +253,10 @@ interface BookingsNamespace<in out Tx, MIn extends JsonObject$1, MOut extends Js
 }
 /** Tenant-scoped booking reads available to hooks. Before hooks see the operation's transaction. */
 interface BookingHookContext<M extends JsonObject$1 = JsonObject$1> {
+  /** Isolated copies of the trusted options supplied to this operation, available in before hooks. */
+  readonly policy?: SchedulingPolicy;
+  readonly placement?: "scheduled" | "manual";
+  readonly allowStarted?: boolean;
   readonly tenantId: string;
   readonly bookings: {
     get(input: GetBookingInput): ReturnType<BookingsNamespace<never, JsonObject$1, M>["get"]>;
@@ -520,7 +559,7 @@ interface BookingService<Tx = never, MIn extends JsonObject$1 = JsonObject$1, MO
 }
 /** Creates the booking service, inferring transaction and booking metadata types. */
 export declare function createBooking<Tx = never, S extends MetadataSchemas = EmptyMetadataSchemas>(config: BookingConfig<Tx, S>): BookingService<Tx, BookingMetadataInput<S>, BookingMetadataOutput<S>>;
-export { type Allocation, type AnyBookingClient, type ApproveBookingInput, type ArchiveBookingTypeInput, type ArchiveResourceInput, type Assignment, type AssignmentInput, type Attendee, type AttendeeInput, type AvailabilityNamespace, BOOKING_EVENT_TYPES, BOOKING_STATUSES, type Booking, type BookingCancellation, type BookingClient, type BookingConfig, BookingError, type BookingErrorCode, type BookingErrorDetails, type BookingErrorDetailsByCode, type BookingErrorDetailsFor, type BookingErrorJSON, type BookingErrorJson, type BookingErrorOptions, type BookingEvent, type BookingEventType, type BookingHistoryInput, type BookingHookContext, type BookingHooks, type BookingMetadataInput, type BookingMetadataOutput, type BookingRecurrence, type BookingService, type BookingStatus, type BookingType, type BookingTypesNamespace, type BookingWindow, type BookingsNamespace, type CancelBookingInput, type CheckAvailabilityInput, type Clock, type ConfirmBookingInput, type CreateBookingInput, type CreateBookingTypeInput, type CreateRecurringBookingInput, type CreateResourceInput, type CreateScheduleInput, type DateOverride, type DeleteScheduleInput, ERROR_CODES, type ExpireHoldsInput, type GetBookingInput, type GetBookingTypeInput, type GetResourceInput, type GetScheduleInput, type HoldBookingInput, type Instant, type InstantInput, type InstantRangeInput, type Interval, type JsonObject, type JsonValue, type ListAvailabilityInput, type ListBookingTypesInput, type ListBookingsInput, type ListRescheduleAvailabilityInput, type ListResourcesInput, type ListSchedulesInput, type LocalDateRangeInput, type MaintenanceNamespace, type MetadataSchemas, type MutationOptions, type OperationOptions, type Page, type PlainDateString, type PurgeExpiredIdempotencyKeysInput, type RecurringBookingResult, type RejectBookingInput, type RemoveScheduleOverridesInput, type RescheduleBookingInput, type Resource, type ResourcesNamespace, type RollingBookingWindow, type Schedule, type SchedulesNamespace, type SetScheduleOverridesInput, type Slot, type TimeValidationReason, type TimeZone, type UpdateBookingTypeInput, type UpdateResourceInput, type UpdateScheduleInput, type ValidationFailedDetails, type ValidationFailedReason, type WallTime, type WallTimeInterval, type Weekday, type WeeklyRule, isBookingError, isBookingStatus };
+export { type Allocation, type AnyBookingClient, type ApproveBookingInput, type ArchiveBookingTypeInput, type ArchiveResourceInput, type Assignment, type AssignmentInput, type Attendee, type AttendeeInput, type AvailabilityNamespace, BOOKING_EVENT_TYPES, BOOKING_STATUSES, type Booking, type BookingCancellation, type BookingClient, type BookingConfig, BookingError, type BookingErrorCode, type BookingErrorDetails, type BookingErrorDetailsByCode, type BookingErrorDetailsFor, type BookingErrorJSON, type BookingErrorJson, type BookingErrorOptions, type BookingEvent, type BookingEventType, type BookingHistoryInput, type BookingHookContext, type BookingHooks, type BookingMetadataInput, type BookingMetadataOutput, type BookingRecurrence, type BookingService, type BookingStatus, type BookingType, type BookingTypesNamespace, type BookingWindow, type BookingsNamespace, type CancelBookingInput, type CheckAvailabilityInput, type Clock, type ConfirmBookingInput, type CreateBookingInput, type CreateBookingTypeInput, type CreateRecurringBookingInput, type CreateResourceInput, type CreateScheduleInput, type DateOverride, type DeleteScheduleInput, ERROR_CODES, type ExpireHoldsInput, type GetBookingInput, type GetBookingTypeInput, type GetResourceInput, type GetScheduleInput, type HoldBookingInput, type Instant, type InstantInput, type InstantRangeInput, type Interval, type JsonObject, type JsonValue, type ListAvailabilityInput, type ListBookingTypesInput, type ListBookingsInput, type ListRescheduleAvailabilityInput, type ListResourcesInput, type ListSchedulesInput, type LocalDateRangeInput, type MaintenanceNamespace, type MetadataSchemas, type MutationOptions, type OperationOptions, type Page, type PlacementOptions, type PlainDateString, type PurgeExpiredIdempotencyKeysInput, type RecurringBookingResult, type RejectBookingInput, type RemoveScheduleOverridesInput, type RescheduleBookingInput, type Resource, type ResourcesNamespace, type RollingBookingWindow, type Schedule, type ScheduleInput, type SchedulesNamespace, type SchedulingPolicy, type SetScheduleOverridesInput, type Slot, type StartedBookingOptions, type TimeValidationReason, type TimeZone, type UpdateBookingTypeInput, type UpdateResourceInput, type UpdateScheduleInput, type ValidationFailedDetails, type ValidationFailedReason, type WallTime, type WallTimeInterval, type Weekday, type WeeklyRule, isBookingError, isBookingStatus };
 // chunk: "./adapter-[hash].d.mts"
 import { Allocation, Booking, BookingCancellation, BookingEvent, BookingStatus, BookingType, DateOverride, Instant, Interval, IntervalMs, IntervalMs as IntervalMs$1, Page, Resource, Schedule, TimeZone, fromEpochMs, parseInstant, parseInterval, parsePlainDate, parseTimeZone, toEpochMs } from "@makerkit/booking-core";
 /** Half-open blocked resource range in epoch milliseconds, attributed to a booking. */
