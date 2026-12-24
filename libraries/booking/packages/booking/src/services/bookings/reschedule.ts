@@ -14,7 +14,11 @@ import {
   replayIdempotency,
   recheckIdempotency,
 } from "../../internal/idempotency.ts";
-import { readMovableBooking, resolveRescheduleContext } from "../../internal/reschedule-context.ts";
+import {
+  assertSeriesScheduling,
+  readMovableBooking,
+  resolveRescheduleContext,
+} from "../../internal/reschedule-context.ts";
 import { validateOperationOptions } from "../../internal/operation-options.ts";
 import {
   bookingAdmission,
@@ -67,7 +71,10 @@ export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends
       expectedVersion,
     );
     const replay = await replayIdempotency(context, tenantId, idempotency, operationOptions);
-    if (replay !== null) return replay as Booking<MOut>;
+    if (replay !== null) {
+      assertSeriesScheduling(replay, scheduling);
+      return replay as Booking<MOut>;
+    }
 
     try {
       assertAfterHookScope(context, "booking.rescheduled", operationOptions);
@@ -132,13 +139,15 @@ export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends
       if (!replayed) await afterBooking(context, "booking.rescheduled", tenantId, persisted);
       return persisted as Booking<MOut>;
     } catch (error) {
-      return (await recheckIdempotency(
+      const winner = await recheckIdempotency(
         context,
         tenantId,
         idempotency,
         error,
         operationOptions,
-      )) as Booking<MOut>;
+      );
+      assertSeriesScheduling(winner, scheduling);
+      return winner as Booking<MOut>;
     }
   };
 }

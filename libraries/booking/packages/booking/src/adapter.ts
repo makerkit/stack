@@ -219,8 +219,10 @@ export type BookingCommand =
       event: Omit<BookingEvent, "sequence">;
     }
   | {
-      /** Selects and reserves one eligible candidate and advances the type cursor atomically. */
+      /** Selects and reserves one eligible candidate, normally advancing the type cursor atomically. */
       type: "booking.createRoundRobin";
+      /** A finished visit with exactly one named host. Preserve the rotation in the same atomic write. */
+      preserveRotation?: true;
       admission?: BookingAdmission;
       limitPeriods?: BookingLimitPeriods;
       tenantId: string;
@@ -447,6 +449,8 @@ export interface BookingAdapter<in out Tx = never> {
   readonly capabilities: {
     /** Supports round-robin configuration and atomic, replay-safe host selection. */
     readonly roundRobin?: true;
+    /** Supports preserveRotation on a pinned historical round-robin create. */
+    readonly historicalRoundRobin?: true;
     readonly bookingTransfers?: true;
     /** Supports shared seat occupancy and atomic peak-capacity checks. */
     readonly capacity?: true;

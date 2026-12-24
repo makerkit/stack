@@ -334,6 +334,13 @@ export function encodeCommand(input: BookingCommand): string {
     validateCommandText(input);
     const command = normalizeCommandTimes(input);
     validateConfigurationVersion(command);
+    if (
+      command.type === "booking.createRoundRobin" &&
+      command.preserveRotation !== undefined &&
+      (command.preserveRotation !== true || command.booking.allocations.length !== 1)
+    ) {
+      throw invalid("command_invalid");
+    }
 
     // Keep the envelope first and prevent an untyped caller from overriding it.
     const roundRobin =

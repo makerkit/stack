@@ -348,6 +348,58 @@ describe("configuration and admission decisions after lock waits", () => {
     },
   );
 
+  it("refuses a query-only historical award and rolls back a failed cursor restore", async () => {
+    await withInstall(async (pool, schema) => {
+      const clock = fakeClock("2099-01-02T11:00:00Z");
+      const { client, room, bookingTypeId, adapter } = await openRoom(
+        pool,
+        schema,
+        clock,
+        "2099-01-02",
+      );
+      await client.bookingTypes.update({ id: bookingTypeId, assignmentStrategy: "round-robin" });
+      const executor = fromPg(pool);
+      const queryOnly = postgresAdapter({ query: executor.query.bind(executor) }, { schema });
+      const caller = createBooking({ adapter: queryOnly, clock }).forTenant("tenant").staff();
+      const request = {
+        bookingTypeId,
+        resourceId: room.id,
+        startsAt: "2099-01-02T09:00:00Z",
+        idempotencyKey: "past",
+      };
+      const options = { placement: "manual", allowEnded: true } as const;
+      const unsupported = {
+        code: "VALIDATION_FAILED",
+        details: { reason: "unsupported_assignment_strategy" },
+      };
+      await expect(caller.availability.check(request, options)).rejects.toMatchObject(unsupported);
+      await expect(caller.bookings.create(request, options)).rejects.toMatchObject(unsupported);
+
+      // Simulate a database that suppresses just the write restoring the empty cursor.
+      const table = quoteIdent(schema);
+      await pool.query(`CREATE FUNCTION ${table}.skip_restore() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RETURN NULL; END $$;
+        CREATE TRIGGER skip_restore BEFORE UPDATE ON ${table}.booking_types
+        FOR EACH ROW WHEN (OLD.last_awarded_resource_id IS NOT NULL AND NEW.last_awarded_resource_id IS NULL)
+        EXECUTE FUNCTION ${table}.skip_restore()`);
+      await expect(client.staff().bookings.create(request, options)).rejects.toMatchObject({
+        code: "ADAPTER_ERROR",
+      });
+      expect((await client.bookings.list()).items).toEqual([]);
+      expect(
+        await adapter.read.idempotency.find({
+          tenantId: "tenant",
+          scope: "bookings.create",
+          key: "past",
+        }),
+      ).toBeNull();
+      expect((await pool.query(`SELECT id FROM ${table}.booking_events`)).rows).toEqual([]);
+      await pool.query(`DROP TRIGGER skip_restore ON ${table}.booking_types`);
+      const recorded = await client.staff().bookings.create(request, options);
+      expect(recorded.allocations[0]?.resourceId).toBe(room.id);
+    });
+  });
+
   it("refuses manual writes without a rollback boundary when the clock is injected", async () => {
     await withInstall(async (pool, schema) => {
       const clock = fakeClock("2099-01-02T08:50:00Z");

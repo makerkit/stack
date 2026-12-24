@@ -228,7 +228,7 @@ Supply one `policy.schedule` for all assigned resources or a `policy.schedules` 
 
 `policy.durationMinutes` sets the length in whole minutes from 1 to 527,040. The slot interval stays unchanged. A move within the same booking type defaults to the booked length. A transfer must preserve it. The first argument's `durationMinutes` only asserts that the length matches.
 
-Manual placement may include a duration, but supplying replacement hours with it fails validation. By default, manual placement accepts in-progress visits until their exclusive end. Pending approvals still need a future start. Resource eligibility, buffers, capacity and booking limits always apply. Holds, recurring creation and moves of series members reject policy and placement options.
+Manual placement may include a duration, but supplying replacement hours with it fails validation. By default, manual placement accepts in-progress visits until their exclusive end. Pending approvals still need a future start. Resource eligibility, buffers, capacity and booking limits always apply. Holds, recurring creation and moves of series members reject policy and placement options. This includes retries of a series move with the original idempotency key, even when the only change is replacement hours or explicit `placement: "scheduled"`.
 
 With PostgreSQL or Drizzle, upgrade the adapter together with Booking. When the end cutoff applies, manual writes with an injected adapter clock require a transactional executor to check the end after waiting for locks. See [adapter clocks](../postgres/README.md#the-adapter-clock).
 
@@ -261,6 +261,10 @@ const corrected = await reception.bookings.reschedule(
 ```
 
 At or after the end, a manual check normally reports `MIN_NOTICE_VIOLATION` and a write throws it. The staff override removes only that end cutoff. A past booking counts toward each day and week its interval touches in the configured time zone. If a response is lost, retry the original write directly with its key. A fresh availability check can see the reservation you just made and refuse that time. Booking writes the normal events when you record the visit, so consider suppressing reminders for visits that already ended.
+
+For a finished **round-robin** visit, pass the actual host’s `resourceId` in the first argument to both `staff.availability.check` and `staff.bookings.create`. Omitting it fails with `VALIDATION_FAILED` and `resource_mismatch`, even if only one host is free. A move keeps the booked host.
+
+Booking uses the request time and effective duration to decide whether the visit has ended. Recording a finished visit leaves the next host’s turn unchanged. In-progress and future visits advance the rotation, even with `allowEnded: true`. Use a [transactional PostgreSQL executor](../postgres/README.md#the-adapter-clock) or Drizzle for this workflow.
 
 A booking requiring approval must still start in the future. Lists, holds, recurring creation and cancellations reject `allowEnded` on the staff client. Use `allowStarted` alone to cancel a started visit.
 
@@ -567,6 +571,7 @@ Prefixes are `res` (resource), `sch` (schedule), `btyp` (booking type), `bk` (bo
 | Capability              | Enables                                                        | Reason when missing               |
 | ----------------------- | -------------------------------------------------------------- | --------------------------------- |
 | `roundRobin`            | `assignmentStrategy: "round-robin"`                            | `unsupported_assignment_strategy` |
+| `historicalRoundRobin`  | Keep the next turn when recording a finished visit             | `unsupported_assignment_strategy` |
 | `bookingTransfers`      | `destinationBookingTypeId` on reschedule                       | `unsupported_booking_transfer`    |
 | `capacity`              | Resource `capacity` and `seats` above one                      | `unsupported_capacity`            |
 | `bookingLimits`         | `bookingLimits` on a booking type                              | `unsupported_booking_limits`      |

@@ -192,6 +192,7 @@ export function drizzleAdapter<Tx extends DrizzleTransaction<Tx>>(
     capabilities: {
       joinTransaction: true,
       roundRobin: true,
+      ...(joined.capabilities.historicalRoundRobin ? { historicalRoundRobin: true } : {}),
       bookingTransfers: true,
       capacity: true,
       holds: true,

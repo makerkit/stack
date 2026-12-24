@@ -79,6 +79,7 @@ export function memoryAdapter(options?: {
     capabilities: {
       joinTransaction: true,
       roundRobin: true,
+      historicalRoundRobin: true,
       bookingTransfers: true,
       capacity: true,
       holds: true,

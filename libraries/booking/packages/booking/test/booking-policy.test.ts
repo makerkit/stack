@@ -329,7 +329,31 @@ it("rejects incompatible options, holds and recurring overrides before reserving
   ).rejects.toMatchObject(invalid);
 });
 
-it("requires all round-robin candidates unless a caller or the existing booking pins one host", async () => {
+it("refuses series overrides on replay without rechecking mutable eligibility", async () => {
+  const { staff, setNow } = await setup();
+  const series = await staff.bookings.createRecurring({
+    ...visit("09:00"),
+    recurrence: { frequency: "weekly", count: 2, timeZone: "UTC" },
+  });
+  const { id, version } = series.bookings[0]!;
+  const move = { id, startsAt: at("10:00"), idempotencyKey: "series-move" };
+  const options = { expectedVersion: version };
+  const moved = await staff.bookings.reschedule(move, options);
+  setNow("11:00");
+  await expect(staff.bookings.reschedule(move, options)).resolves.toEqual(moved);
+  for (const extra of [
+    { policy: { schedule: hours("09:00", "11:00") } },
+    { placement: "scheduled" as const },
+  ]) {
+    await expect(staff.bookings.reschedule(move, { ...options, ...extra })).rejects.toMatchObject({
+      ...invalid,
+      details: { path: ["options", Object.keys(extra)[0]] },
+    });
+  }
+  expect((await staff.bookings.history({ id })).events).toHaveLength(2);
+});
+
+async function setupPool() {
   const { client, staff } = await setup();
   await client.resources.create({ id: "other", name: "Other", kind: "person" });
   const shared = await client.schedules.create({ name: "Shared", ...hours("09:00", "12:00") });
@@ -341,6 +365,11 @@ it("requires all round-robin candidates unless a caller or the existing booking 
       { resourceId: "other", scheduleId: shared.id },
     ],
   });
+  return { client, staff };
+}
+
+it("requires all round-robin candidates unless a caller or the existing booking pins one host", async () => {
+  const { staff } = await setupPool();
   const host = hours("13:00", "13:30");
   const other = hours("14:00", "14:30");
   const both = { policy: { schedules: { host, other } } };
@@ -464,6 +493,37 @@ it.each([
 });
 
 const ended = { ...manual, allowEnded: true } as const;
+
+it("requires a named host at the effective end, even for a single eligible candidate", async () => {
+  const { client, staff } = await setupPool();
+  await client.resources.archive({ id: "other" });
+  const input = visit("07:45");
+  const options = { ...ended, policy: { durationMinutes: 15 } };
+  const missing = { ...invalid, details: { path: ["resourceId"] } };
+  await expect(staff.availability.check(input, options)).rejects.toMatchObject(missing);
+  await expect(staff.bookings.create(input, options)).rejects.toMatchObject(missing);
+  expect((await client.bookings.list()).items).toEqual([]);
+  expect((await staff.availability.check(input, ended)).available).toBe(true);
+});
+
+it("only finished visits preserve rotation, including on retry and correction", async () => {
+  const { client, staff } = await setupPool();
+  const first = await staff.bookings.create(visit("07:31"), ended);
+  expect(first.allocations[0]?.resourceId).toBe("host");
+  const input = { ...visit("07:30"), resourceId: "other", idempotencyKey: "receipt" };
+  const past = await staff.bookings.create(input, ended);
+  expect(past.allocations[0]?.resourceId).toBe("other");
+  await expect(staff.bookings.create(input, ended)).resolves.toEqual(past);
+  const corrected = await staff.bookings.reschedule(
+    { id: past.id, startsAt: at("07:15") },
+    { ...ended, allowStarted: true },
+  );
+  expect(corrected.allocations[0]?.resourceId).toBe("other");
+  const next = await staff.bookings.create(visit("09:00"), ended);
+  expect(next.allocations[0]?.resourceId).toBe("other");
+  const last = await client.bookings.create(visit("10:00"));
+  expect(last.allocations[0]?.resourceId).toBe("host");
+});
 
 it("records an ended visit at its exclusive end, then corrects it without losing its history", async () => {
   const permissions: boolean[] = [];

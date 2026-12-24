@@ -53,6 +53,28 @@ export function assertRoundRobinSupported<Tx>(context: ServiceContext<Tx, Metada
   }
 }
 
+/** Classify once at the request clock using the effective duration, even across lock waits. */
+export function isHistoricalRoundRobin<Tx>(
+  context: ServiceContext<Tx, MetadataSchemas>,
+  slot: SlotContext,
+  resourceId: string | undefined,
+  startsAt: string,
+  nowMs: number,
+): boolean {
+  if (!slot.selectOne || !slot.manual?.allowEnded) return false;
+  const endMs = toEpochMs(startsAt) + slot.bookingType.durationMinutes * 60_000;
+  if (nowMs < endMs) return false;
+
+  // A live roster cannot tell us who actually performed a past service.
+  if (resourceId === undefined) {
+    throw validationError("resource_mismatch", resourceId, ["resourceId"]);
+  }
+  if (!context.adapter.capabilities.historicalRoundRobin) {
+    throw validationError("unsupported_assignment_strategy", "round-robin", ["bookingTypeId"]);
+  }
+  return true;
+}
+
 /** Loads active tenant-local configuration without reading the operation clock. */
 export async function resolveSlotContext<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,

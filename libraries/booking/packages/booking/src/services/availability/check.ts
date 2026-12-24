@@ -6,6 +6,7 @@ import { createOperationContext } from "../../internal/context.ts";
 import type { ServiceContext } from "../../internal/context.ts";
 import { validateOperationOptions } from "../../internal/operation-options.ts";
 import {
+  isHistoricalRoundRobin,
   readSlotBlockedRanges,
   resolveSlotContext,
   validateSlotRequest,
@@ -47,6 +48,7 @@ export function createAvailabilityCheck<Tx>(
       return { available: false, reason: "MIN_NOTICE_VIOLATION" };
     }
 
+    isHistoricalRoundRobin(context, slotContext, input.resourceId, startsAt, operation.nowMs);
     const blocked = await readSlotBlockedRanges(
       context,
       tenantId,

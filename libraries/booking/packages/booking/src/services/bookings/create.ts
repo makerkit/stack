@@ -32,6 +32,7 @@ import {
 import { validateOperationOptions } from "../../internal/operation-options.ts";
 import {
   bookingAdmission,
+  isHistoricalRoundRobin,
   readSlotBlockedRanges,
   resolveSlotContext,
   validateSlotRequest,
@@ -262,6 +263,13 @@ export async function executeBookingCreate<Tx>(
     });
   }
 
+  const preserveRotation = isHistoricalRoundRobin(
+    context,
+    slotContext,
+    input.resourceId,
+    startsAt,
+    operation.nowMs,
+  );
   const blocked = await readSlotBlockedRanges(
     context,
     tenantId,
@@ -299,6 +307,7 @@ export async function executeBookingCreate<Tx>(
     ? {
         ...bookingCommand,
         type: "booking.createRoundRobin",
+        ...(preserveRotation ? { preserveRotation: true as const } : {}),
         expectedBookingTypeVersion: slotContext.bookingType.version,
       }
     : bookingCommand;

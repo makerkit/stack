@@ -251,8 +251,15 @@ runtime capability follows the actual callable `transaction` method.
 
 Both kinds declare the `roundRobin`, `bookingTransfers`, `capacity`, `bookingLimits`
 and `bookingLimitTimeZones` capabilities. A transactional executor adds
-`recurringBookings`, `holds` and `approvals`. A query-only executor has `holds` and
+`historicalRoundRobin`, `recurringBookings`, `holds` and `approvals`. A query-only executor has `holds` and
 `approvals` only without a clock, and never `recurringBookings`.
+
+For a [finished round-robin visit](../booking/README.md#record-a-visit-after-it-ends), supply the
+host’s `resourceId` and a transactional executor such as `fromPg(pool)`. The adapter locks
+the booking type and restores the previous host in the same transaction as the reservation.
+This preserves the next turn under concurrent writes. With either clock, a query-only executor
+lacks `historicalRoundRobin`, so the service refuses this check or create with
+`VALIDATION_FAILED` and `unsupported_assignment_strategy`.
 
 ### The adapter clock
 

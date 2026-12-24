@@ -460,6 +460,7 @@ export function postgresAdapter(
       capabilities: {
         joinTransaction: true,
         roundRobin: true,
+        historicalRoundRobin: true,
         bookingTransfers: true,
         capacity: true,
         holds: true,

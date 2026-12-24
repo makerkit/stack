@@ -38,7 +38,7 @@ export interface AttendeeInput {
 /** Booking creation fields with validator input metadata. */
 export interface CreateBookingInput<M extends JsonObject> {
   bookingTypeId: string;
-  /** Asserts membership. Collective requires all resources. Round-robin restricts selection to this resource. */
+  /** Asserts membership. Collective requires all resources. Pins a round-robin host. Required when recording a finished round-robin visit. */
   resourceId?: string;
   startsAt: InstantInput;
   /** Seats required on each selected resource, 1 to 32,767. Defaults to one. */

@@ -249,6 +249,40 @@ async function checkClockedWrite(
   }
 }
 
+type PoolIdentity = { tenantId: string; bookingTypeId: string };
+
+/**
+ * The released command always awards a turn. Lock its type row before reading
+ * the previous host so a concurrent live award can never be overwritten.
+ * Both queries and the command share one transaction or joined savepoint.
+ */
+async function preserveRotation(
+  session: SqlExecutor,
+  schema: string,
+  pool: PoolIdentity,
+  write: () => Promise<CommandResult>,
+): Promise<CommandResult> {
+  const identity = [pool.tenantId, pool.bookingTypeId];
+  const { rows } = await session.query<{ last_awarded_resource_id: string | null }>(
+    `SELECT last_awarded_resource_id FROM ${schema}.booking_types
+     WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE`,
+    identity,
+  );
+  const previous = rows[0]?.last_awarded_resource_id;
+  const result = await write();
+  // The command owns replay and version checks, even if the type disappeared.
+  if (!result.ok || result.replayed) return result;
+  if (previous !== null && typeof previous !== "string") throw driverError();
+
+  const restored = await session.query(
+    `UPDATE ${schema}.booking_types SET last_awarded_resource_id = $3
+     WHERE tenant_id = $1 AND id = $2 RETURNING id`,
+    [...identity, previous],
+  );
+  if (restored.rows.length !== 1) throw driverError();
+  return result;
+}
+
 /** Executes one encoded command atomically, owning a transaction or joining via a savepoint. */
 export async function executeCommand(
   executor: SqlExecutor,
@@ -274,8 +308,17 @@ export async function executeCommand(
     });
   }
   const schema = quoteSchemaName(options.schema);
+  let historicalPool: PoolIdentity | undefined;
+  if (command.type === "booking.createRoundRobin" && command.preserveRotation) {
+    if (!options.transaction && !executor.transaction) {
+      throw new BookingError("VALIDATION_FAILED", "Preserving rotation requires a transaction.", {
+        details: { reason: "transaction_unsupported", value: "preserveRotation" },
+      });
+    }
+    historicalPool = { tenantId: command.tenantId, bookingTypeId: command.booking.bookingTypeId };
+  }
 
-  const run = async (session: SqlExecutor): Promise<CommandResult> => {
+  const write = async (session: SqlExecutor): Promise<CommandResult> => {
     // The command travels as already-encoded text. Casting through text stops drivers that
     // infer parameter types (postgres.js) from JSON-encoding it a second time as jsonb.
     const { rows } = await session.query<{ result: unknown }>(
@@ -293,6 +336,11 @@ export async function executeCommand(
       await checkClockedWrite(session, schema, clocked, result.bookingId, now);
     }
     return result;
+  };
+
+  const run = (session: SqlExecutor) => {
+    if (!historicalPool) return write(session);
+    return preserveRotation(session, schema, historicalPool, () => write(session));
   };
 
   try {

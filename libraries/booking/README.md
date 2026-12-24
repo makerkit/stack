@@ -71,7 +71,9 @@ implements the full `BookingClient` interface, add `staff()` or use the memory a
 
 With an injected PostgreSQL adapter clock, manual writes with an end cutoff need a transactional
 executor such as `fromPg(pool)` to check the end time after a lock wait.
-[Database time](packages/postgres/README.md#the-adapter-clock) also works with query-only executors.
+[Database time](packages/postgres/README.md#the-adapter-clock) also works with query-only executors
+for that check. Recording a finished round-robin visit always requires a transactional executor
+to keep the next host’s turn.
 
 ## First booking in 5 calls
 
@@ -362,6 +364,11 @@ Availability lists each slot with its eligible hosts. Creating a booking
 reserves one available host, rotating in resource ID order after the last
 successful booking. Pass `resourceId` to pin the host. An idempotent retry
 returns the original booking and leaves the rotation in place.
+
+When [recording a finished visit](packages/booking/README.md#record-a-visit-after-it-ends),
+pass the actual host’s `resourceId` to both the check and the create call.
+The host keeps their place in the rotation. In-progress and future appointments
+advance it as usual, even when `allowEnded` is enabled.
 
 ### Reserve seats in a shared resource
 
@@ -741,7 +748,8 @@ const corrected = await staff.bookings.reschedule(
   notice and booking window. By default the visit must end in the future.
 - To [record a visit after it ends](packages/booking/README.md#record-a-visit-after-it-ends),
   add `allowEnded: true` to manual placement. Use it on check and create.
-  A move also requires `allowStarted: true`. Conflicts, buffers, capacity,
+  A move also requires `allowStarted: true`. For a finished round-robin visit,
+  supply the actual host on creation. Moves keep the original host. Conflicts, buffers, capacity,
   limits and approval deadlines still apply.
 - `allowStarted: true` lifts the original start cutoff for cancellation, move
   previews and moves. The new time follows normal rules unless you also request

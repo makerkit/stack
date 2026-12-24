@@ -28,6 +28,12 @@ export async function readMovableBooking<Tx>(
   if (booking.id !== id || booking.tenantId !== operation.tenantId) throw invalidCommandResult();
 
   assertCanRescheduleBookingForStaff({ booking, now: operation.now }, scheduling);
+  assertSeriesScheduling(booking, scheduling);
+  return booking;
+}
+
+/** Series membership is immutable, so this restriction also applies to successful replays. */
+export function assertSeriesScheduling(booking: Booking, scheduling: SchedulingOverrides): void {
   if (
     booking.seriesId !== undefined &&
     (scheduling.policy !== undefined || scheduling.placement !== undefined)
@@ -37,7 +43,6 @@ export async function readMovableBooking<Tx>(
       scheduling.policy === undefined ? "placement" : "policy",
     ]);
   }
-  return booking;
 }
 
 export async function resolveRescheduleContext<Tx>(

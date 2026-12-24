@@ -285,6 +285,11 @@ function validateBookingCommand(command: Extract<BookingCommand, { event: unknow
         command.booking.status === "confirmed",
     );
     requireCondition(command.booking.allocations.length <= 32);
+    if (command.preserveRotation !== undefined) {
+      requireCondition(
+        command.preserveRotation === true && command.booking.allocations.length === 1,
+      );
+    }
   } else if ("expectedVersion" in command) {
     integer(command.expectedVersion, 1);
   }
@@ -1189,7 +1194,8 @@ function writeRoundRobinBooking(
     },
     now,
   );
-  if (result.ok) state.roundRobinCursors.set(identity, next.resourceId);
+  if (result.ok && !command.preserveRotation)
+    state.roundRobinCursors.set(identity, next.resourceId);
   return result;
 }
 

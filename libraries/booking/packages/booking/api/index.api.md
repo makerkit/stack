@@ -111,7 +111,7 @@ type ListRescheduleAvailabilityInput = {
 /** Availability check for a proposed booking start and optional duration. */
 interface CheckAvailabilityInput {
   bookingTypeId: string;
-  /** Asserts membership. Collective requires all resources. Round-robin restricts selection to this resource. */
+  /** Asserts membership. Collective requires all resources. Pins a round-robin host. Required when recording a finished round-robin visit. */
   resourceId?: string;
   startsAt: InstantInput$1;
   /** Seats required on each selected resource, 1 to 32,767. Defaults to one. */
@@ -162,7 +162,7 @@ interface AttendeeInput {
 /** Booking creation fields with validator input metadata. */
 interface CreateBookingInput<M extends JsonObject$1> {
   bookingTypeId: string;
-  /** Asserts membership. Collective requires all resources. Round-robin restricts selection to this resource. */
+  /** Asserts membership. Collective requires all resources. Pins a round-robin host. Required when recording a finished round-robin visit. */
   resourceId?: string;
   startsAt: InstantInput$1;
   /** Seats required on each selected resource, 1 to 32,767. Defaults to one. */
@@ -790,8 +790,10 @@ type BookingCommand = {
   /** Sequence is assigned by storage from the booking version after the write. */
   event: Omit<BookingEvent, "sequence">;
 } | {
-  /** Selects and reserves one eligible candidate and advances the type cursor atomically. */
+  /** Selects and reserves one eligible candidate, normally advancing the type cursor atomically. */
   type: "booking.createRoundRobin";
+  /** A finished visit with exactly one named host. Preserve the rotation in the same atomic write. */
+  preserveRotation?: true;
   admission?: BookingAdmission;
   limitPeriods?: BookingLimitPeriods;
   tenantId: string;
@@ -984,6 +986,8 @@ interface BookingAdapter<in out Tx = never> {
   readonly capabilities: {
     /** Supports round-robin configuration and atomic, replay-safe host selection. */
     readonly roundRobin?: true;
+    /** Supports preserveRotation on a pinned historical round-robin create. */
+    readonly historicalRoundRobin?: true;
     readonly bookingTransfers?: true;
     /** Supports shared seat occupancy and atomic peak-capacity checks. */
     readonly capacity?: true;
