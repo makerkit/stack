@@ -40,8 +40,8 @@
     "api-report": "node ../../tools/standalone-api-report.mjs"
   },
   "dependencies": {
-    "@makerkit/conversations": "workspace:*",
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/conversations": "workspace:^",
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

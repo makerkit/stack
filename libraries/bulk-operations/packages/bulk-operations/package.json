@@ -38,7 +38,7 @@
     "test:unit": "vp test run --project unit"
   },
   "dependencies": {
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

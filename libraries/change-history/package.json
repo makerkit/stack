@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/change-history",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Attributed, ordered and erasable change history for tenant records",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/change-history#readme",
   "license": "MIT",
@@ -40,7 +40,7 @@
     "api-report": "node ../../tools/standalone-api-report.mjs"
   },
   "dependencies": {
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

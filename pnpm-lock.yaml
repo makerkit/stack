@@ -333,7 +333,7 @@ importers:
   libraries/approvals:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -368,7 +368,7 @@ importers:
   libraries/booking/packages/core:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
       temporal-polyfill:
         specifier: 'catalog:'
@@ -384,7 +384,7 @@ importers:
         specifier: workspace:^
         version: link:../postgres
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -418,7 +418,7 @@ importers:
   libraries/booking/packages/postgres:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
       kysely:
         specifier: 'catalog:'
@@ -528,7 +528,7 @@ importers:
   libraries/bulk-operations/packages/bulk-operations:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -550,7 +550,7 @@ importers:
   libraries/change-history:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -575,7 +575,7 @@ importers:
   libraries/conversations:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -591,7 +591,7 @@ importers:
   libraries/data-exports:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -613,7 +613,7 @@ importers:
   libraries/entitlements:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@makerkit/limits':
@@ -653,7 +653,7 @@ importers:
   libraries/files/packages/files:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
       '@noble/hashes':
         specifier: 'catalog:'
@@ -777,7 +777,7 @@ importers:
         specifier: workspace:^
         version: link:../postgres
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
     devDependencies:
       '@types/pg':
@@ -799,7 +799,7 @@ importers:
         specifier: workspace:^
         version: link:../core
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
 
   libraries/forms/packages/postgres:
@@ -808,7 +808,7 @@ importers:
         specifier: workspace:^
         version: link:../forms
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
     devDependencies:
       '@types/pg':
@@ -821,7 +821,7 @@ importers:
   libraries/forms/packages/testing:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -941,7 +941,7 @@ importers:
   libraries/imports/packages/imports:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -951,7 +951,7 @@ importers:
   libraries/integrations:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -994,7 +994,7 @@ importers:
   libraries/limits/packages/limits:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -1013,7 +1013,7 @@ importers:
   libraries/notifications:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -1032,7 +1032,7 @@ importers:
   libraries/public-intake:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
       '@standard-schema/spec':
         specifier: 'catalog:'
@@ -1041,10 +1041,10 @@ importers:
   libraries/shared-inbox:
     dependencies:
       '@makerkit/conversations':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../conversations
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@electric-sql/pglite':
@@ -1084,7 +1084,7 @@ importers:
   libraries/usage-metering:
     dependencies:
       '@makerkit/stack-kit':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../stack-kit
     devDependencies:
       '@electric-sql/pglite':

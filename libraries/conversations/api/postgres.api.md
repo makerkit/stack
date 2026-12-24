@@ -10,7 +10,11 @@ import { ConversationsStore } from "./index.mjs";
 export declare const defaultConversationsSchema = "conversations";
 /** Conversations' migrations. Apply them with `migrate` from `@makerkit/stack-kit/sql`. */
 export declare const migrations: MigrationSet;
+/** Optional staff metadata. Apply after `migrations` in the same schema. */
+export declare const messageMetadataMigrations: MigrationSet;
 export type PostgresConversationsStoreOptions = {
+  /** Enable staff reads and patches after applying `messageMetadataMigrations`. */
+  messageMetadata?: boolean;
   /** The schema the migrations were applied to. Defaults to `conversations`. */
   schema?: string;
 };

@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@makerkit/forms": "workspace:^",
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@types/pg": "catalog:",

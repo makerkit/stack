@@ -1,6 +1,6 @@
 # Changesets
 
-Add one Markdown file per release-visible change with `pnpm exec changeset`. Name each affected package and choose `patch` for fixes, `minor` for compatible features or `major` for breaking changes. The fixed group keeps all published Stack packages at the same version. For breaking changes, include upgrade steps in the library’s README or link to the migration guide from there.
+Add one Markdown file per release-visible change with `pnpm exec changeset`. Name each affected package and choose `patch` for fixes, `minor` for compatible features or `major` for breaking changes. Booking and Forms have separate fixed groups. Name the changed packages and Changesets will bump their family together. Other packages version independently. Use `workspace:^` for Stack runtime and peer dependencies so compatible updates leave dependents alone. For breaking changes, include upgrade steps in the library’s README or link to the migration guide from there.
 
 The command writes a file like this one. The text below the front matter becomes the changelog entry, so say what changed for a consumer and what they must do.
 

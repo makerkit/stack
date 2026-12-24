@@ -39,7 +39,7 @@
     "test:database": "vp test run --project postgres"
   },
   "dependencies": {
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

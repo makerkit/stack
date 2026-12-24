@@ -32,7 +32,7 @@
   "dependencies": {
     "@makerkit/forms": "workspace:^",
     "@makerkit/forms-postgres": "workspace:^",
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@types/pg": "catalog:",

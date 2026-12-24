@@ -40,10 +40,8 @@ export interface DrizzleDatabase extends DrizzleExecutable {
  * cast a reused placeholder that has no context, as in `$1::text IS NULL`. Without
  * parameters the text goes as is, so it may hold several statements.
  *
- * Supports Drizzle's node-postgres and postgres.js drivers, which also serve Cloudflare
- * Hyperdrive. Drizzle's PGlite driver runs one statement per call, which Stack's helpers
- * and migrations need more than, so it is refused with `INVALID_INPUT`: wrap the PGlite
- * database with `fromPGlite` instead.
+ * Supports Drizzle's node-postgres, postgres.js and PGlite drivers. PGlite runs
+ * parameterless SQL through its database or transaction client's simple protocol.
  *
  * @example
  * ```ts

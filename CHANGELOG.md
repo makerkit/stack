@@ -1,12 +1,25 @@
 # MakerKit Stack changelog
 
+## 1.1.0
+
+- **Public Intake.** Guards for anonymous form submissions and other public writes.
+- **Change History.** Transactional revision history, version checks, change feeds and confirmed writes.
+- **Stack Kit.** Drizzle executor for node-postgres, postgres.js and PGlite. Use `renderSql` with `statementSeparator` for Drizzle migration files.
+- **Conversations.** Optional [staff message metadata](libraries/conversations/README.md#staff-message-metadata) with atomic updates and a separate migration set.
+- **Distribution.** Re-release Public Intake and Change History with resolved npm dependencies. Validate packed manifests and install the release archives in a fresh npm project before upload.
+
+Upgrade `@makerkit/public-intake` and `@makerkit/change-history` to 1.1.0 if you use them.
+Upgrade `@makerkit/stack-kit` for Drizzle support and `@makerkit/conversations` for message
+metadata. All other packages remain at 1.0.0.
+Booking and Forms each keep a shared version within their family.
+
 ## 1.0.0
 
 Initial release · Prepared 2026-12-17
 
 Stack brings 14 TypeScript libraries and their shared foundation, Stack Kit,
-to a single [MIT-licensed](LICENSE) release. The [27 npm packages](.changeset/config.json)
-share one version. Install only the services, adapters, and test helpers your
+to a single [MIT-licensed](LICENSE) release. The initial 27 npm packages
+shared one version. Install only the services, adapters, and test helpers your
 application uses.
 
 Start with the [clinic example](README.md#try-an-example) to book a clinician and

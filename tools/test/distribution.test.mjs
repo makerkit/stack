@@ -5,7 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { release, releaseOptions } from "../publish-release.mjs";
-import { checkEntrypoints } from "../release-pack.mjs";
+import { checkEntrypoints, checkPackedDependencies, releasePlan } from "../release-pack.mjs";
 import { releaseOrder } from "../release-order.mjs";
 import { findFiles, findPublishedManifests } from "../workspace.mjs";
 
@@ -58,9 +58,29 @@ void test("a release refuses missing runtime, declaration or CLI files", () => {
   checkEntrypoints(manifest, new Set(entries));
 });
 
-void test("both live modes require an explicit version and cannot be combined", () => {
+void test("packed releases refuse unresolved workspace or catalog dependency versions", () => {
+  for (const group of [
+    "dependencies",
+    "optionalDependencies",
+    "peerDependencies",
+    "devDependencies",
+  ]) {
+    for (const specifier of ["workspace:*", "workspace:^", "catalog:", "catalog:shared"]) {
+      assert.throws(
+        () => checkPackedDependencies({ name: "@makerkit/example", [group]: { dep: specifier } }),
+        /Unresolved dependency specifier/,
+      );
+    }
+  }
+  checkPackedDependencies({
+    name: "@makerkit/example",
+    dependencies: { "@makerkit/stack-kit": "1.1.0", "@standard-schema/spec": "^1.1.0" },
+  });
+});
+
+void test("both live modes require an explicit selection and cannot be combined", () => {
   for (const mode of ["--stage", "--publish"]) {
-    assert.throws(() => releaseOptions([mode]), /STACK_VERSION/);
+    assert.throws(() => releaseOptions([mode]), /STACK_RELEASE/);
   }
   assert.throws(() => releaseOptions(["--publish", "--stage"], "1.0.0"), /either/);
   assert.throws(() => releaseOptions(["--publish", "--dryrun"], "1.0.0"));
@@ -87,7 +107,7 @@ void test("resuming the first release stages only missing packages and never app
     tag: "latest",
     shasum: createHash("sha1").update(readFileSync(first.tarball)).digest("hex"),
   };
-  const options = releaseOptions(["--stage"], first.version);
+  const options = releaseOptions(["--stage"], "@makerkit/core@1.0.0 @makerkit/adapter@1.0.0");
   const uploads = [];
   function run(command) {
     if (command[0] === "stage" && command[1] === "list") return JSON.stringify([existing]);
@@ -107,18 +127,22 @@ void test("an interrupted staging upload stops without trying direct publication
   const commands = [];
   assert.throws(
     () =>
-      release([first, second], releaseOptions(["--stage"], first.version), (args) => {
-        if (args[1] === "list") return "[]";
-        commands.push(args.slice(0, 3));
-        throw new Error("offline");
-      }),
+      release(
+        [first, second],
+        releaseOptions(["--stage"], "@makerkit/core@1.0.0 @makerkit/adapter@1.0.0"),
+        (args) => {
+          if (args[1] === "list") return "[]";
+          commands.push(args.slice(0, 3));
+          throw new Error("offline");
+        },
+      ),
     /offline/,
   );
   assert.deepEqual(commands, [["stage", "publish", first.tarball]]);
 });
 
 void test("the Actions publisher accepts a retry only for identical published bytes", () => {
-  const options = releaseOptions(["--publish"], first.version);
+  const options = releaseOptions(["--publish"], "@makerkit/core@1.0.0");
   let integrity =
     "sha512-" + createHash("sha512").update(readFileSync(first.tarball)).digest("base64");
   function run([command, spec]) {
@@ -130,4 +154,55 @@ void test("the Actions publisher accepts a retry only for identical published by
   release([first], options, run);
   integrity = "different";
   assert.throws(() => release([first], options, run), /already published/);
+});
+
+const inventory = [
+  {
+    name: "@makerkit/forms-drizzle",
+    version: "1.3.0",
+    dependencies: { "@makerkit/forms": "workspace:^" },
+  },
+  {
+    name: "@makerkit/forms",
+    version: "1.3.0",
+    dependencies: { "@makerkit/stack-kit": "workspace:^" },
+  },
+  { name: "@makerkit/stack-kit", version: "1.2.1" },
+  { name: "@makerkit/limits", version: "1.3.0" },
+];
+const families = [["@makerkit/forms", "@makerkit/forms-drizzle"]];
+
+void test("a mixed release expands one family in dependency order and skips unrelated versions", () => {
+  assert.deepEqual(
+    releasePlan(inventory, families, "@makerkit/forms-drizzle@1.3.0 @makerkit/stack-kit@1.2.1"),
+    ["@makerkit/stack-kit", "@makerkit/forms", "@makerkit/forms-drizzle"],
+  );
+  assert.deepEqual(releasePlan(inventory, families, "@makerkit/forms@1.3.0"), [
+    "@makerkit/forms",
+    "@makerkit/forms-drizzle",
+  ]);
+  assert.deepEqual(releasePlan(inventory, families, "@makerkit/limits@1.3.0"), [
+    "@makerkit/limits",
+  ]);
+});
+
+void test("rejects unknown packages, stale versions and incomplete or inconsistent families", () => {
+  for (const selection of [
+    "",
+    "1.3.0",
+    "@makerkit/missing@1.3.0",
+    "@makerkit/forms@1.2.0",
+    "@makerkit/forms@1.3.0 @makerkit/limits@latest",
+  ]) {
+    assert.throws(() => releasePlan(inventory, families, selection), /exact/);
+  }
+  assert.throws(() => releasePlan(inventory.slice(1), families), /fixed group/);
+  assert.throws(
+    () => releasePlan([{ ...inventory[0], version: "1.2.0" }, ...inventory.slice(1)], families),
+    /fixed group/,
+  );
+  assert.throws(
+    () => releasePlan([{ name: "@makerkit/forms", version: "2.0.0-beta.1" }], []),
+    /stable/,
+  );
 });

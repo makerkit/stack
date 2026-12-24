@@ -33,7 +33,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "@makerkit/stack-kit": "workspace:*",
+    "@makerkit/stack-kit": "workspace:^",
     "kysely": "catalog:"
   },
   "devDependencies": {

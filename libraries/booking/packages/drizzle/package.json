@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@makerkit/booking-postgres": "workspace:^",
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

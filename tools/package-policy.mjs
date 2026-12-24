@@ -97,6 +97,13 @@ function checkManifest(packageDir, manifest) {
       );
     }
   }
+  for (const group of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+    for (const [name, range] of Object.entries(manifest[group] ?? {})) {
+      if (name.startsWith("@makerkit/") && range !== "workspace:^") {
+        problems.push(`${group}.${name} must use workspace:^ for compatible Stack updates`);
+      }
+    }
+  }
   if (manifest.sideEffects !== false) problems.push("sideEffects must be false");
   if (manifest.type !== "module") problems.push(`type must be "module"`);
 
@@ -109,23 +116,45 @@ function checkManifest(packageDir, manifest) {
 }
 
 const changesets = readJson(join(rootDir, ".changeset/config.json"));
-const fixed = new Set(changesets.fixed[0]);
+const families = new Map([
+  ["libraries/booking", []],
+  ["libraries/forms", []],
+]);
 let failures = 0;
 let checked = 0;
 for (const manifestPath of findPublishedManifests(join(rootDir, "libraries"))) {
   const manifest = readJson(manifestPath);
-  if (!fixed.delete(manifest.name))
-    throw new Error("Add " + manifest.name + " to the fixed Stack changeset group");
   checked++;
   const packageDir = toPosix(relative(rootDir, dirname(manifestPath)));
+  families.get(libraryRoot(packageDir))?.push(manifest);
   for (const problem of checkManifest(packageDir, manifest)) {
     console.error(`package-policy: ${manifest.name} (${packageDir}): ${problem}`);
     failures++;
   }
 }
 
-if (fixed.size || changesets.fixed.length !== 1 || changesets.access !== "public")
-  throw new Error("Check the public Stack changeset group against the library inventory");
+if (
+  changesets.fixed.length !== families.size ||
+  changesets.linked.length ||
+  changesets.access !== "public"
+) {
+  throw new Error("Only Booking and Forms should have fixed release groups");
+}
+for (const [library, members] of families) {
+  const names = new Set(members.map(({ name }) => name));
+  const group = changesets.fixed.find((group) => group.some((name) => names.has(name)));
+  if (
+    !group ||
+    group.length !== names.size ||
+    !group.every((name) => names.has(name)) ||
+    new Set(group).size !== group.length
+  ) {
+    throw new Error(`The fixed group for ${library} must contain exactly its public packages`);
+  }
+  if (new Set(members.map(({ version }) => version)).size !== 1) {
+    throw new Error(`All packages in ${library} must have the same version`);
+  }
+}
 if (failures > 0) {
   console.error(`package-policy: ${failures} problem(s) in published manifests`);
   process.exit(1);
