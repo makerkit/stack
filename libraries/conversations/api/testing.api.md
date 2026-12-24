@@ -11,6 +11,8 @@ export type TestConversationsOptions = {
   /** Defaults to granting `staff` to every actor. */
   authorize?: ConversationsOptions["authorize"];
   clock?: Clock;
+  /** Install and enable optional staff message metadata. */
+  messageMetadata?: boolean;
   /** Defaults to `conversations`. */
   schema?: string;
 };

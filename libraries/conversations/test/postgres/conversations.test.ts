@@ -5,7 +5,11 @@ import { fromPg } from "@makerkit/stack-kit/sql/pg";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { createConversations } from "../../src/index.ts";
-import { migrations, postgresConversationsStore } from "../../src/postgres.ts";
+import {
+  messageMetadataMigrations,
+  migrations,
+  postgresConversationsStore,
+} from "../../src/postgres.ts";
 import { describeSchema, upgradeSql } from "../fixtures/catalog.ts";
 import { databaseUrl, describeWithDatabase, SchemaJanitor } from "./environment.ts";
 
@@ -64,6 +68,69 @@ describeWithDatabase("Conversations on PostgreSQL", () => {
       const count = mode === "unguarded" ? 2 : 1;
       expect(await threads.revision(actor)).toBe(count);
       expect((await threads.page(actor))?.items).toHaveLength(count);
+    },
+  );
+
+  test.each(["merge", "revoke"] as const)(
+    "a waiting metadata writer observes the previous transaction's %s",
+    async (mode) => {
+      const schema = janitor.name("metadata");
+      await migrate({ executor, migrations, schema });
+      await migrate({ executor, migrations: messageMetadataMigrations, schema });
+      await executor.query(`CREATE TABLE "${schema}".revoked (actor_id text PRIMARY KEY)`, []);
+      const thread = createConversations({
+        store: postgresConversationsStore(executor, { schema, messageMetadata: true }),
+        async authorize({ actor, operation, tx }) {
+          if (operation !== "patch_metadata") return "staff";
+          const { rows } = await tx.query(`SELECT 1 FROM "${schema}".revoked WHERE actor_id=$1`, [
+            actor.actorId,
+          ]);
+          return rows.length ? "denied" : "staff";
+        },
+      }).forTenant("t");
+      await thread.create(actor, resource);
+      const appended = await thread.append(message);
+      if (appended.status !== "appended") throw new Error("Setup failed");
+      const id = appended.messageId;
+      const result = await executor.transaction(async (second) => {
+        const { rows } = await second.query<{ pid: number }>("SELECT pg_backend_pid() AS pid", []);
+        const writer = await executor.transaction(async (first) => {
+          await thread
+            .inTransaction(first)
+            .patchMessageMetadata(actor, id, { kind: "voice", state: "pending" });
+          if (mode === "revoke") {
+            await first.query(`INSERT INTO "${schema}".revoked VALUES ($1)`, [actor.actorId]);
+          }
+          const pending = thread
+            .inTransaction(second)
+            .patchMessageMetadata(actor, id, {
+              transcript: "Hello",
+              state: "done",
+            })
+            .catch((error: unknown) => error);
+
+          // Commit only once PostgreSQL confirms the second session is waiting on the first.
+          const timeout = AbortSignal.timeout(10_000);
+          while (true) {
+            timeout.throwIfAborted();
+            const { rows: locks } = await first.query<{ blocked: boolean }>(
+              "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS blocked",
+              [rows[0]!.pid],
+            );
+            if (locks[0]?.blocked) return { pending };
+          }
+        });
+        return writer.pending;
+      });
+      const stored = (await thread.message(actor, id))?.metadata;
+      if (mode === "merge") {
+        expect(result).toBeUndefined();
+        expect(stored).toEqual({ kind: "voice", transcript: "Hello", state: "done" });
+      } else {
+        expect(result).toMatchObject({ code: "NOT_FOUND" });
+        expect(stored).toEqual({ kind: "voice", state: "pending" });
+      }
+      expect(await thread.revision(actor)).toBe(1);
     },
   );
 

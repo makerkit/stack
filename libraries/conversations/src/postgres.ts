@@ -1,3 +1,4 @@
+import type { JsonObject } from "@makerkit/stack-kit";
 import {
   defineMigrations,
   ident,
@@ -61,7 +62,26 @@ CREATE INDEX message_reply ON __SCHEMA__.message (tenant_id,conversation_id,repl
   ],
 });
 
+/** Optional staff metadata. Apply after `migrations` in the same schema. */
+export const messageMetadataMigrations: MigrationSet = defineMigrations({
+  namespace: "conversations_message_metadata",
+  defaultSchema: defaultConversationsSchema,
+  migrations: [
+    {
+      version: 1,
+      name: "0001_message_metadata",
+      sql: `
+ALTER TABLE __SCHEMA__.message
+ ADD COLUMN metadata jsonb NOT NULL DEFAULT '{}'::jsonb
+ CONSTRAINT message_metadata_object CHECK (jsonb_typeof(metadata) = 'object');
+`,
+    },
+  ],
+});
+
 export type PostgresConversationsStoreOptions = {
+  /** Enable staff reads and patches after applying `messageMetadataMigrations`. */
+  messageMetadata?: boolean;
   /** The schema the migrations were applied to. Defaults to `conversations`. */
   schema?: string;
 };
@@ -84,6 +104,10 @@ export function postgresConversationsStore(
   const conversation = ident(schema, "conversation");
   const message = ident(schema, "message");
 
+  const metadataEnabled = options.messageMetadata === true;
+  const columnsFor = (staff: boolean) =>
+    staff && metadataEnabled ? sql`${messageColumns},metadata` : messageColumns;
+
   function bind(tx: SqlExecutor): ConversationsStoreTransaction {
     async function rows<Row>(query: SqlFragment): Promise<Row[]> {
       if (!tx.savepoint && !(await isInTransaction(tx))) throw transactionRequired();
@@ -100,8 +124,16 @@ export function postgresConversationsStore(
       return row ? Number(row.revision) : null;
     }
 
+    async function patchMessageMetadata(scope: ConversationScope, id: string, patch: JsonObject) {
+      const updated = await rows(sql`UPDATE ${message}
+        SET metadata=metadata || ${JSON.stringify(patch)}::jsonb
+        WHERE ${messageWhere(scope)} AND id=${id} RETURNING id`);
+      return updated.length === 1;
+    }
+
     return {
       executor: tx,
+      ...(metadataEnabled && { patchMessageMetadata }),
       async create(scope, resource) {
         const inserted = await rows(sql`INSERT INTO ${conversation}
           (tenant_id,id,resource_type,resource_id)
@@ -175,7 +207,7 @@ export function postgresConversationsStore(
         return { status: "appended", messageId: id };
       },
       async message(scope, id, staff) {
-        const [row] = await rows<Message>(sql`SELECT ${messageColumns} FROM ${message}
+        const [row] = await rows<Message>(sql`SELECT ${columnsFor(staff)} FROM ${message}
           WHERE ${messageWhere(scope)} AND id=${id} AND (${staff}::boolean OR visibility='shared')`);
         return row ?? null;
       },
@@ -187,7 +219,7 @@ export function postgresConversationsStore(
             ? sql``
             : sql`AND ordinal > (SELECT ordinal FROM ${message}
                 WHERE ${messageWhere(scope)} AND id=${after}${visibility})`;
-        return rows<Message>(sql`SELECT ${messageColumns} FROM ${message}
+        return rows<Message>(sql`SELECT ${columnsFor(staff)} FROM ${message}
           WHERE ${messageWhere(scope)}${visibility} ${afterCursor} ORDER BY ordinal LIMIT ${limit}`);
       },
     };
