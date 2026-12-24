@@ -54,6 +54,23 @@ project. Dependencies outside the selection must resolve from public npm.
 Use the release script for uploads. Running `npm publish` or `npm stage publish`
 from a library directory can leave workspace and catalog references unresolved.
 
+## Publish locally
+
+After preparing the versions and running `pnpm ready`, run the command from the
+workspace root, replacing the example with the exact version in the manifest:
+
+```sh
+pnpm release:publish @makerkit/stack-kit@1.1.2 --dry-run
+pnpm release:publish @makerkit/stack-kit@1.1.2
+```
+
+Pass multiple exact package versions separated by spaces to release a batch.
+For staging instead, use `pnpm release:stage` with the same arguments; approval
+still happens in npm. Unset `STACK_RELEASE` when passing package arguments.
+Both commands pack with pnpm, reject unresolved dependency specifiers, and
+install the selected archives in a fresh npm project before live upload.
+Never run bare `npm publish` from a library directory.
+
 ## Publish through GitHub Actions
 
 Merge the reviewed release to main and wait for CI, including the database tests.

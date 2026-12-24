@@ -86,6 +86,24 @@ void test("both live modes require an explicit selection and cannot be combined"
   assert.throws(() => releaseOptions(["--publish", "--dryrun"], "1.0.0"));
 });
 
+void test("package arguments specify the exact release without an environment variable", () => {
+  const selection = "@makerkit/core@1.0.0 @makerkit/adapter@1.0.0";
+  assert.deepEqual(releaseOptions(["--publish", ...selection.split(" ")]), {
+    stage: false,
+    dryRun: false,
+    selection,
+  });
+  assert.deepEqual(releaseOptions(["--stage", "--dry-run", ...selection.split(" ")]), {
+    stage: true,
+    dryRun: true,
+    selection,
+  });
+  assert.throws(
+    () => releaseOptions(["--publish", "@makerkit/core@1.0.0"], selection),
+    /not both/,
+  );
+});
+
 const first = { name: "@makerkit/core", version: "1.0.0", tarball: "LICENSE" };
 const second = { name: "@makerkit/adapter", version: "1.0.0", tarball: "README.md" };
 

@@ -18,7 +18,9 @@
     "check-changeset": "node tools/library-checks.mjs changesets",
     "test:db:clean": "vpx libraries/booking/packages/testing/src/clean.ts",
     "test:consumer": "pnpm -r --filter makerkit-files --filter @makerkit/imports-workspace --filter makerkit-bulk-operations --filter @makerkit/limits-workspace run test:consumer",
-    "release:pack": "node tools/release-pack.mjs"
+    "release:pack": "node tools/release-pack.mjs",
+    "release:publish": "node tools/publish-release.mjs --publish",
+    "release:stage": "node tools/publish-release.mjs --stage"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
