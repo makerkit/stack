@@ -12,18 +12,22 @@ const registry = [
 ];
 
 export function releaseOptions(args, selection) {
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
     args,
+    allowPositionals: true,
     options: {
       stage: { type: "boolean" },
       publish: { type: "boolean" },
       "dry-run": { type: "boolean" },
     },
   });
+  if (positionals.length > 0 && selection?.trim())
+    throw new Error("Choose package arguments or STACK_RELEASE, not both");
+  selection = positionals.length > 0 ? positionals.join(" ") : selection;
   if (values.stage && values.publish) throw new Error("Choose either --stage or --publish");
   const dryRun = values["dry-run"] || (!values.stage && !values.publish);
   if (!dryRun && !selection?.trim())
-    throw new Error("Set STACK_RELEASE to the reviewed @makerkit/package@version list");
+    throw new Error("Pass reviewed @makerkit/package arguments or set STACK_RELEASE");
   return { stage: Boolean(values.stage), dryRun, selection };
 }
 

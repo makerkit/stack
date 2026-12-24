@@ -86,6 +86,21 @@ void test("both live modes require an explicit selection and cannot be combined"
   assert.throws(() => releaseOptions(["--publish", "--dryrun"], "1.0.0"));
 });
 
+void test("package arguments specify the exact release without an environment variable", () => {
+  const selection = "@makerkit/core@1.0.0 @makerkit/adapter@1.0.0";
+  assert.deepEqual(releaseOptions(["--publish", ...selection.split(" ")]), {
+    stage: false,
+    dryRun: false,
+    selection,
+  });
+  assert.deepEqual(releaseOptions(["--stage", "--dry-run", ...selection.split(" ")]), {
+    stage: true,
+    dryRun: true,
+    selection,
+  });
+  assert.throws(() => releaseOptions(["--publish", "@makerkit/core@1.0.0"], selection), /not both/);
+});
+
 const first = { name: "@makerkit/core", version: "1.0.0", tarball: "LICENSE" };
 const second = { name: "@makerkit/adapter", version: "1.0.0", tarball: "README.md" };
 
@@ -177,6 +192,14 @@ void test("a mixed release expands one family in dependency order and skips unre
     releasePlan(inventory, families, "@makerkit/forms-drizzle@1.3.0 @makerkit/stack-kit@1.2.1"),
     ["@makerkit/stack-kit", "@makerkit/forms", "@makerkit/forms-drizzle"],
   );
+  assert.deepEqual(
+    releasePlan(
+      inventory,
+      families,
+      "@makerkit/forms-drizzle @makerkit/stack-kit @makerkit/limits@1.3.0",
+    ),
+    ["@makerkit/stack-kit", "@makerkit/forms", "@makerkit/forms-drizzle", "@makerkit/limits"],
+  );
   assert.deepEqual(releasePlan(inventory, families, "@makerkit/forms@1.3.0"), [
     "@makerkit/forms",
     "@makerkit/forms-drizzle",
@@ -191,6 +214,9 @@ void test("rejects unknown packages, stale versions and incomplete or inconsiste
     "",
     "1.3.0",
     "@makerkit/missing@1.3.0",
+    "@makerkit/missing",
+    "@makerkit/forms@",
+    "@makerkit/forms @makerkit/limits@latest",
     "@makerkit/forms@1.2.0",
     "@makerkit/forms@1.3.0 @makerkit/limits@latest",
   ]) {
