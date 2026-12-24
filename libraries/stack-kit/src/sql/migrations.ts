@@ -663,7 +663,21 @@ const transactionMarker = "stack_kit.migration_transaction";
  * the caller's transaction early. Run statement by statement in autocommit (`psql`
  * without `-1`), it raises `UNSUPPORTED_ISOLATION` before any DDL.
  */
-export async function renderSql(options: MigrationTarget): Promise<string> {
+export async function renderSql(
+  options: MigrationTarget & {
+    /** Marker on its own line between top-level statements, e.g. Drizzle's `--> statement-breakpoint`. */
+    readonly statementSeparator?: string;
+  },
+): Promise<string> {
+  const statementSeparator = options?.statementSeparator;
+  if (
+    statementSeparator !== undefined &&
+    (typeof statementSeparator !== "string" ||
+      !statementSeparator.trim() ||
+      statementSeparator.includes("\0"))
+  ) {
+    throw invalidInput("statementSeparator", "invalid_separator");
+  }
   const manifest = await prepare(options);
   const { schema, namespace, entries } = manifest;
   const quoted = quoteSchema(schema);
@@ -747,10 +761,12 @@ ${checks}
 ${steps}
 END`;
 
-  return [
+  const header = [
     `-- @makerkit/stack-kit migrations for ${namespace} in schema ${quoted}.`,
     "-- Run this whole script inside one transaction at READ COMMITTED, such as with psql -1.",
     "-- Outside a transaction it raises UNSUPPORTED_ISOLATION before any DDL.",
+  ].join("\n");
+  const statements = [
     `SELECT pg_catalog.set_config('stack_kit.saved_search_path', pg_catalog.current_setting('search_path'), true), pg_catalog.set_config(${literal(transactionMarker)}, 'on', true);`,
     `${pinSearchPath};`,
     `DO $isolation$
@@ -763,6 +779,13 @@ $isolation$;`,
     `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(${literal(lockKey)}, 0));`,
     `DO ${literal(body)};`,
     "SELECT pg_catalog.set_config('search_path', pg_catalog.current_setting('stack_kit.saved_search_path'), true);",
-    "",
-  ].join("\n");
+  ];
+  if (
+    statementSeparator !== undefined &&
+    [header, ...statements].some((statement) => statement.includes(statementSeparator.trim()))
+  ) {
+    throw invalidInput("statementSeparator", "separator_collision");
+  }
+  const separator = statementSeparator === undefined ? "\n" : `\n${statementSeparator}\n`;
+  return `${header}\n${statements.join(separator)}\n`;
 }

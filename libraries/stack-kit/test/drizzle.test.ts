@@ -1,5 +1,12 @@
 import { PGlite } from "@electric-sql/pglite";
 import type { SQL } from "drizzle-orm";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { migrate as drizzleMigrate } from "drizzle-orm/pglite/migrator";
+import { defineMigrations, renderSql, migrate } from "../src/sql/index.ts";
+import { executorSuite } from "./support/executor-suite.ts";
+import { migrationSuite } from "./support/migration-suite.ts";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, test } from "vite-plus/test";
@@ -68,18 +75,83 @@ describe("fromDrizzle statements", () => {
       details: { path: "params", reason },
     });
   });
-
-  test("refuses Drizzle's PGlite driver, which runs one statement per call", async () => {
-    const client = new PGlite();
-    try {
-      expect(() => fromDrizzle(drizzle({ client }))).toThrow(
-        expect.objectContaining({
-          code: "INVALID_INPUT",
-          details: { path: "database", reason: "unsupported_driver" },
-        }),
-      );
-    } finally {
-      await client.close();
-    }
-  });
 });
+
+async function openDatabase() {
+  const client = new PGlite();
+  const db = drizzle({ client });
+  return { db, executor: fromDrizzle(db), close: () => client.close() };
+}
+
+executorSuite("Drizzle PGlite", openDatabase);
+migrationSuite("Drizzle PGlite", openDatabase);
+
+test("parameterless batches run inside the caller's Drizzle PGlite transaction", async () => {
+  const { db, executor, close } = await openDatabase();
+  try {
+    await executor.query("CREATE TABLE item (id int)", []);
+    await expect(
+      db.transaction(async (tx) => {
+        const joined = fromDrizzle(tx);
+        await joined.query("INSERT INTO item VALUES ($1)", [1]);
+        const result = await joined.query(
+          "INSERT INTO item VALUES (2); SELECT * FROM item ORDER BY id",
+          [],
+        );
+        expect(result.rows).toEqual([{ id: 1 }, { id: 2 }]);
+        throw new Error("rollback");
+      }),
+    ).rejects.toThrow("rollback");
+    expect((await executor.query("SELECT * FROM item", [])).rows).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test("Drizzle migrates a rendered file with procedural SQL and shares the Stack ledger", async () => {
+  const migrations = defineMigrations({
+    namespace: "example",
+    defaultSchema: "example",
+    migrations: [
+      {
+        version: 1,
+        name: "init",
+        sql: "CREATE TABLE __SCHEMA__.item (id int); DO $$ BEGIN INSERT INTO item VALUES (1); END $$;",
+      },
+    ],
+  });
+  const script = await renderSql({ migrations, statementSeparator: "--> statement-breakpoint" });
+  const { db, executor, close } = await openDatabase();
+  const migrationsFolder = await mkdtemp(join(tmpdir(), "stack-drizzle-"));
+  try {
+    await mkdir(join(migrationsFolder, "meta"));
+    await writeFile(
+      join(migrationsFolder, "meta/_journal.json"),
+      JSON.stringify({
+        entries: [{ tag: "0001_stack", when: 1, breakpoints: true }],
+      }),
+    );
+    await writeFile(join(migrationsFolder, "0001_stack.sql"), script);
+    await drizzleMigrate(db, { migrationsFolder });
+    expect((await executor.query("SELECT * FROM example.item", [])).rows).toEqual([{ id: 1 }]);
+    expect((await migrate({ migrations, executor })).applied).toEqual([]);
+  } finally {
+    await close();
+    await rm(migrationsFolder, { recursive: true, force: true });
+  }
+});
+
+test.each(["", "   ", "--> statement-breakpoint"])(
+  "refuses an empty or ambiguous statement marker %j",
+  async (statementSeparator) => {
+    const migrations = defineMigrations({
+      namespace: "example",
+      defaultSchema: "example",
+      migrations: [{ version: 1, name: "init", sql: "SELECT '--> statement-breakpoint';" }],
+    });
+    await expect(renderSql({ migrations, statementSeparator })).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      details: { path: "statementSeparator" },
+    });
+  },
+);
