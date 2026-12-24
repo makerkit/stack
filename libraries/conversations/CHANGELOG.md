@@ -1,5 +1,13 @@
 # @makerkit/conversations
 
+## 1.1.1
+
+### Patch Changes
+
+- Re-release the four 1.1.0 packages with resolved workspace and catalog dependency specifiers. No runtime or schema changes.
+- Updated dependencies
+  - @makerkit/stack-kit@1.1.1
+
 ## 1.1.0
 
 ### Minor Changes
