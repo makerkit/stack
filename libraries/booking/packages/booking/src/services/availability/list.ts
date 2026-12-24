@@ -60,10 +60,10 @@ function normalizeSearchRange(
 export function createAvailabilityList<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): AvailabilityNamespace<Tx>["list"] {
+): AvailabilityNamespace<Tx, true>["list"] {
   return async (input, options) => {
     input = snapshotInput(input);
-    const scheduling = readSchedulingOptions(options, "list");
+    const scheduling = readSchedulingOptions(context, options, "list");
     options = validateOperationOptions(context, options);
     const search = normalizeSearchRange(input, context.maxRangeDays);
     if (input.durationMinutes !== undefined) {
@@ -91,10 +91,10 @@ export function createAvailabilityList<Tx>(
 export function createRescheduleAvailabilityList<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): AvailabilityNamespace<Tx>["listForReschedule"] {
+): AvailabilityNamespace<Tx, true>["listForReschedule"] {
   return async (input, options) => {
     input = snapshotInput(input);
-    const scheduling = readSchedulingOptions(options, "listForReschedule");
+    const scheduling = readSchedulingOptions(context, options, "listForReschedule");
     options = validateOperationOptions(context, options);
     assertIdentifier(input.bookingId, ["bookingId"]);
     if (input.destinationBookingTypeId !== undefined) {

@@ -11,6 +11,7 @@ import {
   assertString,
   snapshotArray,
   snapshotInput,
+  type ValidationPath,
   validateMinutes,
   validationError,
 } from "../../internal/validation.ts";
@@ -38,10 +39,13 @@ import { MAX_BOOKING_WINDOW_DAYS } from "@makerkit/booking-core";
 // DEC013 cap; core defines the same constant but has not exported it publicly.
 
 /** Validates the inclusive 366-day booking duration cap (PRD 09 DEC012). */
-export function validateBookingDuration(value: unknown): number {
-  const durationMinutes = validateMinutes(value, ["durationMinutes"]);
+export function validateBookingDuration(
+  value: unknown,
+  path: ValidationPath = ["durationMinutes"],
+): number {
+  const durationMinutes = validateMinutes(value, path);
   if (durationMinutes > MAX_BOOKING_DURATION_MINUTES) {
-    throw validationError("out_of_range", durationMinutes, ["durationMinutes"]);
+    throw validationError("out_of_range", durationMinutes, path);
   }
 
   return durationMinutes;

@@ -56,6 +56,14 @@ export interface BookingClient<
   MOut extends JsonObject = JsonObject,
 > {
   readonly tenantId: string;
+  /**
+   * Enables trusted scheduling options for this tenant and transaction only.
+   * Call after staff authorization. Construct the options on the server.
+   */
+  staff(): {
+    availability: AvailabilityNamespace<Tx, true>;
+    bookings: BookingsNamespace<Tx, MIn, MOut, true>;
+  };
   resources: ResourcesNamespace<Tx>;
   schedules: SchedulesNamespace<Tx>;
   bookingTypes: BookingTypesNamespace<Tx>;
@@ -63,8 +71,7 @@ export interface BookingClient<
   bookings: BookingsNamespace<Tx, MIn, MOut>;
   maintenance: MaintenanceNamespace<Tx>;
   /**
-   * Returns a client for another tenant without I/O. This scoping helper is the
-   * one non-async, non-object-input member because it performs no I/O.
+   * Returns a client for another tenant without I/O. Always returns a regular client.
    * Tenant IDs must be non-empty strings of at most 255 UTF-8 bytes.
    */
   forTenant(tenantId: string): BookingClient<Tx, MIn, MOut>;
@@ -126,6 +133,16 @@ export function createBooking<Tx = never, S extends MetadataSchemas = EmptyMetad
 
     return {
       tenantId,
+      staff() {
+        const staff = { ...service, staffScheduling: true as const };
+        return {
+          availability: createAvailabilityNamespace(staff, tenantId),
+          bookings: createBookingsNamespace<Tx, BookingMetadataInput<S>, BookingMetadataOutput<S>>(
+            staff,
+            tenantId,
+          ),
+        };
+      },
       resources: createResourcesNamespace(service, tenantId),
       schedules: createSchedulesNamespace(service, tenantId),
       bookingTypes: createBookingTypesNamespace<Tx>(service, tenantId),

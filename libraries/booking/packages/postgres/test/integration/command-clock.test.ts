@@ -348,6 +348,45 @@ describe("configuration and admission decisions after lock waits", () => {
     },
   );
 
+  it("refuses manual writes without a rollback boundary when the clock is injected", async () => {
+    await withInstall(async (pool, schema) => {
+      const clock = fakeClock("2099-01-02T08:50:00Z");
+      const { bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
+      const executor = fromPg(pool);
+      const adapter = postgresAdapter({ query: executor.query.bind(executor) }, { schema, clock });
+      const client = createBooking({ adapter, clock }).forTenant("tenant");
+      const staff = client.staff();
+      const input = { bookingTypeId, startsAt: "2099-01-02T08:45:00Z" };
+      const refusal = { code: "VALIDATION_FAILED", details: { reason: "transaction_unsupported" } };
+      await expect(staff.bookings.create(input, { placement: "manual" })).rejects.toMatchObject(
+        refusal,
+      );
+      const original = await client.bookings.create({
+        bookingTypeId,
+        startsAt: "2099-01-02T10:00:00Z",
+      });
+      await expect(
+        staff.bookings.reschedule(
+          { id: original.id, startsAt: input.startsAt },
+          { placement: "manual" },
+        ),
+      ).rejects.toMatchObject(refusal);
+      expect((await client.bookings.list()).items).toEqual([original]);
+
+      // PostgreSQL samples its own clock under the lock, even on a query-only connection.
+      const databaseClock = postgresAdapter({ query: executor.query.bind(executor) }, { schema });
+      const live = createBooking({ adapter: databaseClock }).forTenant("tenant");
+      await expect(
+        live
+          .staff()
+          .bookings.create(
+            { bookingTypeId, startsAt: "2099-01-02T13:07:00Z" },
+            { placement: "manual" },
+          ),
+      ).resolves.toMatchObject({ status: "confirmed" });
+    });
+  });
+
   it.each(["create", "reschedule"] as const)(
     "rolls back manual %s if publication waits until the requested interval ends",
     async (action) => {
@@ -378,8 +417,8 @@ describe("configuration and admission decisions after lock waits", () => {
             },
             () =>
               original
-                ? client.bookings.reschedule({ id: original.id, ...input }, options)
-                : client.bookings.create({ bookingTypeId, ...input }, options),
+                ? client.staff().bookings.reschedule({ id: original.id, ...input }, options)
+                : client.staff().bookings.create({ bookingTypeId, ...input }, options),
             () => clock.set("2099-01-02T09:00:00Z"),
           ),
         ).rejects.toMatchObject({
@@ -440,17 +479,19 @@ describe("an injected clock decides storage time on PostgreSQL 14/16/18", () => 
     await withInstall(async (pool, schema) => {
       const clock = fakeClock("2099-01-02T08:50:00Z");
       const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
-      const walkIn = await client.bookings.create(
-        { bookingTypeId, startsAt: "2099-01-02T08:15:00Z" },
-        { placement: "manual", policy: { durationMinutes: 45 } },
-      );
+      const walkIn = await client
+        .staff()
+        .bookings.create(
+          { bookingTypeId, startsAt: "2099-01-02T08:15:00Z" },
+          { placement: "manual", policy: { durationMinutes: 45 } },
+        );
       expect(walkIn).toMatchObject({ status: "confirmed", endsAt: "2099-01-02T09:00:00.000Z" });
 
       const id = walkIn.id;
       const move = { id, startsAt: "2099-01-02T10:00:00.000Z" };
       const started = { code: "INVALID_TRANSITION", details: { reason: "booking_started" } };
       await expect(client.bookings.reschedule(move)).rejects.toMatchObject(started);
-      const moved = await client.bookings.reschedule(move, {
+      const moved = await client.staff().bookings.reschedule(move, {
         allowStarted: true,
         expectedVersion: walkIn.version,
       });
@@ -458,10 +499,9 @@ describe("an injected clock decides storage time on PostgreSQL 14/16/18", () => 
 
       clock.set(move.startsAt);
       await expect(client.bookings.cancel({ id })).rejects.toMatchObject(started);
-      const cancelled = await client.bookings.cancel(
-        { id },
-        { allowStarted: true, expectedVersion: moved.version },
-      );
+      const cancelled = await client
+        .staff()
+        .bookings.cancel({ id }, { allowStarted: true, expectedVersion: moved.version });
       expect(cancelled).toMatchObject({ id, status: "cancelled", version: 3 });
       expect((await client.bookings.history({ id })).events.map(({ type }) => type)).toEqual([
         "created",

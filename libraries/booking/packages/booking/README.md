@@ -182,7 +182,9 @@ Authorize the caller for the booking before previewing its destinations. By defa
 
 ## Server scheduling options
 
-Authorize staff in the host application. Construct these options on the server and pass them as the second argument alongside `transaction` or `expectedVersion` where supported. Never forward a request body as options.
+After authorizing the staff member in your application, call `const staff = client.staff()`. This exposes `staff.availability` and `staff.bookings` for the current tenant. Inside a transaction, use `tx.staff()` on the callback client. Ordinary clients ignore these scheduling fields, including extra fields on existing options objects.
+
+Construct options on the server and pass them as the second argument alongside `transaction` or `expectedVersion` where supported. Never forward a request body as options. The staff view itself does no authorization.
 
 | Option                | Operations                                                                      | Effect                                                                                                  |
 | --------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -195,6 +197,10 @@ Supply one `policy.schedule` for all assigned resources or a `policy.schedules` 
 `policy.durationMinutes` sets the length in whole minutes from 1 to 527,040. The slot interval stays unchanged. A move within the same booking type defaults to the booked length. A transfer must preserve it. The first argument's `durationMinutes` only asserts that the length matches.
 
 Manual placement may include a duration, but supplying replacement hours with it fails validation. In-progress visits are allowed until their exclusive end. Pending approvals still need a future start. Resource eligibility, buffers, capacity and booking limits always apply. Holds, recurring creation and moves of series members reject policy and placement options.
+
+With PostgreSQL or Drizzle, upgrade the adapter together with Booking. Manual writes with an injected adapter clock require a transactional executor so the end of the visit can be checked after waiting for locks. See [adapter clocks](../postgres/README.md#the-adapter-clock).
+
+When using the core guards directly, `assertCanRescheduleBooking(input)` always checks the start. Use `assertCanRescheduleBookingForStaff(input, { allowStarted: true })` for an authorized correction. Similarly, `validateBookingRequest` always applies the public rules. Use `validateBookingRequestForStaff` for manual placement.
 
 Before hooks receive isolated copies of the supplied `policy`, `placement` and `allowStarted` on their context. Booking saves the resulting interval and allocations. The options do not become stored configuration. See [the walk-in example](../../README.md#book-a-walk-in-and-correct-its-time).
 

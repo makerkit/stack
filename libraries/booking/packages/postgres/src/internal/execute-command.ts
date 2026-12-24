@@ -180,6 +180,14 @@ function normalizeCommandError(error: unknown): CommandResult {
   throw driverError();
 }
 
+// A scheduled cutoff is at or before the start. Only manual admission extends
+// through the last millisecond of the visit. It needs a post-lock clock check.
+function admitsAfterStart(command: BookingCommand): boolean {
+  if (!("admission" in command) || command.admission?.noticeThrough === undefined) return false;
+  const start = "booking" in command ? command.booking.startsAt : command.startsAt;
+  return command.admission.noticeThrough > start;
+}
+
 function deadlineFor(command: BookingCommand) {
   if (command.type === "booking.setStatus") {
     if (command.approvalAction === "approve") return "approval_expired";
@@ -255,8 +263,12 @@ export async function executeCommand(
     now === undefined ? undefined : (JSON.parse(encoded) as BookingCommand & { v: number });
   // Do not downgrade guarded commands when adding an injected timestamp.
   const wireVersion = Math.max(clocked?.v ?? 1, 10);
-  const deadline = clocked === undefined ? undefined : deadlineFor(clocked);
-  if (deadline && !options.transaction && !executor.transaction) {
+  if (
+    clocked &&
+    !options.transaction &&
+    !executor.transaction &&
+    (deadlineFor(clocked) || admitsAfterStart(clocked))
+  ) {
     throw new BookingError("VALIDATION_FAILED", "Clocked deadlines require a transaction.", {
       details: { reason: "transaction_unsupported", value: "clock" },
     });

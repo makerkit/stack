@@ -4,7 +4,7 @@ import {
   fromEpochMs,
   parseInterval,
   toEpochMs,
-  validateBookingRequest,
+  validateBookingRequestForStaff,
 } from "@makerkit/booking-core";
 import type {
   Assignment,
@@ -244,7 +244,7 @@ export function validateSlotRequest(
             code: "SLOT_UNAVAILABLE",
             details: { reason: "blocked_range_overlap", value: String(startsAt) },
           }
-        : validateBookingRequest(
+        : validateBookingRequestForStaff(
             {
               schedule,
               bookingType,

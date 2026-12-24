@@ -7,6 +7,11 @@ import { readAllowStarted, type BookingGuardInput } from "./guard-contracts.ts";
 
 const invalid = createInvalidInputError("Invalid booking rescheduling input");
 
+/** Check the original start cutoff unconditionally, including when used as an array callback. */
+export function assertCanRescheduleBooking(input: BookingGuardInput): { allowed: true } {
+  return assertCanRescheduleBookingForStaff(input);
+}
+
 /**
  * Permits only confirmed bookings. Trusted server code may set allowStarted to skip
  * the original start cutoff. Never populate this option from end-user input.
@@ -17,7 +22,7 @@ const invalid = createInvalidInputError("Invalid booking rescheduling input");
  * error details are bounded. Does not authorize, mutate, or validate destination availability;
  * callers validate the destination separately with validateBookingRequest.
  */
-export function assertCanRescheduleBooking(
+export function assertCanRescheduleBookingForStaff(
   input: BookingGuardInput,
   options?: { allowStarted?: boolean },
 ): { allowed: true } {

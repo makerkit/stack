@@ -9,7 +9,13 @@ import {
 } from "../services/schedules/validation.ts";
 import { assertAssignmentCount } from "./assignment-count.ts";
 import type { SlotContext } from "./slot-context.ts";
-import { assertBoolean, assertIdentifier, snapshotInput, validationError } from "./validation.ts";
+import {
+  assertBoolean,
+  assertIdentifier,
+  snapshotInput,
+  validationError,
+  type ValidationPath,
+} from "./validation.ts";
 
 export interface SchedulingOverrides extends StartedBookingOptions {
   policy?: SchedulingPolicy;
@@ -35,10 +41,12 @@ function invalidOption(key: string) {
 
 /** Detach server policy before any hook or I/O. Never forward these fields to the adapter. */
 export function readSchedulingOptions(
+  context: { readonly staffScheduling?: true },
   options: object | undefined,
   operation: Operation,
 ): SchedulingOverrides {
-  if (options === undefined) return {};
+  // Ordinary clients may receive older form objects carrying arbitrary extra fields.
+  if (context.staffScheduling !== true || options === undefined) return {};
   const fields = snapshotInput(options, ["options"]) as SchedulingOverrides;
   const { policy, placement, allowStarted } = fields;
   const result: SchedulingOverrides = {};
@@ -76,31 +84,37 @@ function readPolicy(input: SchedulingPolicy, manual: boolean): SchedulingPolicy 
   const duration =
     durationMinutes === undefined
       ? {}
-      : { durationMinutes: validateBookingDuration(durationMinutes) };
+      : {
+          durationMinutes: validateBookingDuration(durationMinutes, [
+            "options",
+            "policy",
+            "durationMinutes",
+          ]),
+        };
   if (schedule !== undefined) {
     if (manual || schedules !== undefined) throw invalidOption("policy");
-    return { ...duration, schedule: readSchedule(schedule) };
+    return { ...duration, schedule: readSchedule(schedule, ["options", "policy", "schedule"]) };
   }
   if (schedules === undefined) return duration;
   if (manual) throw invalidOption("policy");
 
   const path = ["options", "policy", "schedules"];
   const entries = Object.entries(snapshotInput(schedules, path));
-  assertAssignmentCount(entries.length);
+  assertAssignmentCount(entries.length, path);
   const normalized = entries.map(([id, hours]) => {
     assertIdentifier(id, path);
-    return [id, readSchedule(hours)] as const;
+    return [id, readSchedule(hours, [...path, id])] as const;
   });
   return { ...duration, schedules: Object.fromEntries(normalized) };
 }
 
-function readSchedule(input: ScheduleInput): ScheduleInput {
-  const schedule = snapshotInput(input, ["options", "policy", "schedule"]);
-  const timeZone = validateScheduleTimeZone(schedule.timeZone);
-  const rules = validateScheduleRules(schedule.rules);
+function readSchedule(input: ScheduleInput, path: ValidationPath): ScheduleInput {
+  const schedule = snapshotInput(input, path);
+  const timeZone = validateScheduleTimeZone(schedule.timeZone, path);
+  const rules = validateScheduleRules(schedule.rules, path);
   if (schedule.overrides === undefined) return { timeZone, rules };
-  const overrides = validateScheduleOverrides(schedule.overrides);
-  validateScheduleBudget(rules, overrides);
+  const overrides = validateScheduleOverrides(schedule.overrides, path);
+  validateScheduleBudget(rules, overrides, path);
   return { timeZone, rules, overrides };
 }
 
@@ -118,7 +132,15 @@ export function applySchedulingPolicy(
     const { resourceId } = entry;
     let hours = policy?.schedule;
     if (policy?.schedules !== undefined) {
-      if (!Object.hasOwn(policy.schedules, resourceId)) throw invalidOption("policy");
+      if (!Object.hasOwn(policy.schedules, resourceId)) {
+        // Membership can change after the first replay lookup. A twin may have already committed.
+        throw validationError("resource_mismatch", resourceId, [
+          "options",
+          "policy",
+          "schedules",
+          resourceId,
+        ]);
+      }
       hours = policy.schedules[resourceId];
     }
     if (hours === undefined) return entry;

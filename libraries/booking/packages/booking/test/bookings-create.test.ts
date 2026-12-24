@@ -100,10 +100,9 @@ describe("US015 confirmed create (ADR-0006/0010/0013/0017/0020, I1–I4/R3/R5)",
       return execute(command, options);
     });
 
-    const booking = await client.bookings.create(
-      { bookingTypeId: "type", startsAt: "2026-11-20T13:00:00Z" },
-      { policy },
-    );
+    const booking = await client
+      .staff()
+      .bookings.create({ bookingTypeId: "type", startsAt: "2026-11-20T13:00:00Z" }, { policy });
     expect(booking.endsAt).toBe("2026-11-20T13:45:00.000Z");
     expect(booking.allocations[0]?.blockedEndsAt).toBe("2026-11-20T14:00:00.000Z");
   });

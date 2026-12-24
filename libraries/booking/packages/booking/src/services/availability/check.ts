@@ -19,10 +19,10 @@ import { validateBookingDuration } from "../booking-types/create-read.ts";
 export function createAvailabilityCheck<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): AvailabilityNamespace<Tx>["check"] {
+): AvailabilityNamespace<Tx, true>["check"] {
   return async (input, options) => {
     input = snapshotInput(input);
-    const scheduling = readSchedulingOptions(options, "check");
+    const scheduling = readSchedulingOptions(context, options, "check");
     options = validateOperationOptions(context, options);
     const startsAt = parseField(input.startsAt, ["startsAt"], parseInstant);
     if (input.durationMinutes !== undefined) {

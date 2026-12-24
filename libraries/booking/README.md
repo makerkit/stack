@@ -702,18 +702,20 @@ duration, seats, and resources. Pass the returned `bookingVersion` as
 
 ### Book a walk-in and correct its time
 
-Build the second argument in server code after authorizing the staff member.
-Keep it separate from the request body. Here a receptionist records a 45-minute
+Authorize the staff member in your app before calling `clinic.staff()`.
+Build the second argument on the server and keep it separate from the request body. Here a receptionist records a 45-minute
 walk-in, then moves it to the slot freed above. The booking keeps its ID,
 history and 45-minute duration. Reuse the original start timestamp on retries.
 
 ```ts
-const walkIn = await clinic.bookings.create(
-  { bookingTypeId: visit.id, startsAt: new Date().toISOString(), idempotencyKey: "walk-in-51" },
+const staff = clinic.staff();
+const arrivedAt = new Date().toISOString();
+const walkIn = await staff.bookings.create(
+  { bookingTypeId: visit.id, startsAt: arrivedAt, idempotencyKey: "walk-in-51" },
   { placement: "manual", policy: { durationMinutes: 45 } },
 );
 
-const corrected = await clinic.bookings.reschedule(
+const corrected = await staff.bookings.reschedule(
   { id: walkIn.id, startsAt: first.startsAt, idempotencyKey: "correct-51" },
   { allowStarted: true, expectedVersion: walkIn.version },
 );

@@ -23,7 +23,7 @@ export function createBookingConfirm<Tx, MIn extends JsonObject, MOut extends Js
 ): BookingsNamespace<Tx, MIn, MOut>["confirm"] {
   return async (input, options) => {
     input = snapshotInput(input);
-    readSchedulingOptions(options, "confirm");
+    readSchedulingOptions(context, options, "confirm");
     options = options === undefined ? undefined : snapshotInput(options, ["options"]);
     const expectedVersion = options?.expectedVersion;
     const operationOptions = validateOperationOptions(context, options);

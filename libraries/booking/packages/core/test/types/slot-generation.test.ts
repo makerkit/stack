@@ -79,7 +79,7 @@ describe("US015 built package root (ADR-0004/0005/0006; I5/I6/S1)", () => {
       details: { reason: "off_grid", value: "2026-06-01T09:07:00.000Z" },
     });
     expect(
-      core.validateBookingRequest(
+      core.validateBookingRequestForStaff(
         { ...request, startsAt: "2026-06-01T09:07Z" },
         { placement: "manual" },
       ),
@@ -131,7 +131,7 @@ describe("US015 built package root (ADR-0004/0005/0006; I5/I6/S1)", () => {
     };
     const options: CancelBookingGuardOptions = { allowStarted: true };
     expect(core.assertCanCancelBooking(guard, options)).toEqual({ allowed: true });
-    expect(core.assertCanRescheduleBooking(guard, options)).toEqual({ allowed: true });
+    expect(core.assertCanRescheduleBookingForStaff(guard, options)).toEqual({ allowed: true });
     expectTypeOf(core.assertCanCancelBooking).returns.toEqualTypeOf<{ allowed: true }>();
     expectTypeOf(core.assertCanRescheduleBooking).returns.toEqualTypeOf<{ allowed: true }>();
   });

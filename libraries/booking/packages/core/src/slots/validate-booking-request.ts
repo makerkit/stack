@@ -56,7 +56,7 @@ function assertConfiguredDuration(duration: unknown, configuredMinutes: number):
 }
 
 /**
- * Scheduled placement (default) accepts exclusively through generateSlots over [startsAt, startsAt + 1ms).
+ * Accepts exclusively through generateSlots over [startsAt, startsAt + 1ms).
  * Diagnoses rejection with the same source grids and predicates, in order: notice,
  * window, grid, containment, stored conflict, external busy. Detail values are UTC
  * millisecond starts. Malformed inputs/configuration, duration mismatch and exhausted
@@ -66,15 +66,32 @@ function assertConfiguredDuration(duration: unknown, configuredMinutes: number):
  * Inherits generation limits/defaults and single-resource cardinality. Callers provide
  * complete stored blocked snapshots (including historical buffers); for rescheduling,
  * omit the original allocation. No reservation, mutation or clock read occurs.
- *
+ */
+export function validateBookingRequest(
+  input: ValidateBookingRequestInput,
+  options?: GenerateSlotsOptions,
+): ValidateBookingRequestResult {
+  // Existing callers can forward extra properties alongside generation limits.
+  return validateRequest(input, options, "scheduled");
+}
+
+/**
  * Trusted servers may specify manual placement to skip notice, booking window,
  * grid and hours. This still validates the full input, rejects ended bookings
  * (now >= endsAt) with MIN_NOTICE_VIOLATION, and checks both conflict snapshots
  * with buffers. Never accept the placement option from end-user input.
  */
-export function validateBookingRequest(
+export function validateBookingRequestForStaff(
   input: ValidateBookingRequestInput,
   options?: GenerateSlotsOptions & { placement?: "scheduled" | "manual" },
+): ValidateBookingRequestResult {
+  return validateRequest(input, options, options?.placement);
+}
+
+function validateRequest(
+  input: ValidateBookingRequestInput,
+  options: GenerateSlotsOptions | undefined,
+  placement: "scheduled" | "manual" | undefined,
 ): ValidateBookingRequestResult {
   if (!isRecord(input)) {
     throw invalid("invalid_slot_input", input);
@@ -94,7 +111,6 @@ export function validateBookingRequest(
     assertConfiguredDuration(duration, prepared.bookingType.durationMinutes);
   }
 
-  const placement = options?.placement;
   if (placement === "manual") {
     const rejection = evaluateManualCandidate(startMs, prepared);
     return rejection ?? { valid: true, slot: createSlot(startMs, prepared) };

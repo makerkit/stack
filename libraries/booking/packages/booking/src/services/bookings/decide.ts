@@ -37,7 +37,7 @@ export function createBookingDecision<Tx, MOut extends JsonObject>(
     options?: MutationOptions<Tx>,
   ): Promise<Booking<MOut>> => {
     input = snapshotInput(input);
-    readSchedulingOptions(options, action);
+    readSchedulingOptions(context, options, action);
     options = options === undefined ? undefined : snapshotInput(options, ["options"]);
     const { id, idempotencyKey } = input;
     const expectedVersion = options?.expectedVersion;

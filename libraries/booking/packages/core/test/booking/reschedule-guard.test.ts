@@ -1,7 +1,10 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import type { BookingGuardInput } from "../../src/booking/guard-contracts.ts";
-import { assertCanRescheduleBooking } from "../../src/booking/reschedule-guard.ts";
+import {
+  assertCanRescheduleBooking,
+  assertCanRescheduleBookingForStaff,
+} from "../../src/booking/reschedule-guard.ts";
 import { BookingError } from "../../src/errors.ts";
 import type { BookingErrorCode } from "../../src/errors.ts";
 import { canTransition } from "../../src/lifecycle.ts";
@@ -41,7 +44,8 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
       it(`${status}, ${boundary}: status policy precedes the cutoff`, () => {
         const value = { booking: { status, startsAt }, now };
         const run = () => assertCanRescheduleBooking(value);
-        const allowStarted = () => assertCanRescheduleBooking(value, { allowStarted: true });
+        const allowStarted = () =>
+          assertCanRescheduleBookingForStaff(value, { allowStarted: true });
         if (status !== "confirmed") {
           expectFailure(run, "INVALID_TRANSITION", "invalid_reschedule_status", status);
           expectFailure(allowStarted, "INVALID_TRANSITION", "invalid_reschedule_status", status);
@@ -51,7 +55,7 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
         if (boundary !== "before") {
           expectFailure(run, "INVALID_TRANSITION", "booking_started", startsAt);
           expectFailure(
-            () => assertCanRescheduleBooking(value, { allowStarted: false }),
+            () => assertCanRescheduleBookingForStaff(value, { allowStarted: false }),
             "INVALID_TRANSITION",
             "booking_started",
             startsAt,
@@ -67,7 +71,7 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
     expect(canTransition("confirmed", "confirmed")).toBe(false);
     expect(assertCanRescheduleBooking(input)).toEqual({ allowed: true });
     expectTypeOf(assertCanRescheduleBooking).parameter(0).toEqualTypeOf<BookingGuardInput>();
-    expectTypeOf(assertCanRescheduleBooking)
+    expectTypeOf(assertCanRescheduleBookingForStaff)
       .parameter(1)
       .toEqualTypeOf<{ allowStarted?: boolean } | undefined>();
   });
@@ -151,7 +155,7 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
     "rejects malformed trusted options %#",
     (options) => {
       expectFailure(
-        () => assertCanRescheduleBooking(input, options as { allowStarted?: boolean }),
+        () => assertCanRescheduleBookingForStaff(input, options as { allowStarted?: boolean }),
         "VALIDATION_FAILED",
         "invalid_booking_guard",
       );
@@ -177,4 +181,17 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
     expect(second).not.toBe(first);
     expect(frozen).toEqual(input);
   });
+});
+
+it("keeps the original unary reschedule guard usable as an array callback", () => {
+  expect([input, input].map(assertCanRescheduleBooking)).toEqual([
+    { allowed: true },
+    { allowed: true },
+  ]);
+  expect(() => [input].forEach(assertCanRescheduleBooking)).not.toThrow();
+  expectFailure(
+    () => [{ ...input, now: startsAt }].forEach(assertCanRescheduleBooking),
+    "INVALID_TRANSITION",
+    "booking_started",
+  );
 });

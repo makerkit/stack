@@ -1,4 +1,8 @@
-import { assertCanRescheduleBooking, BookingError, toEpochMs } from "@makerkit/booking-core";
+import {
+  assertCanRescheduleBookingForStaff,
+  BookingError,
+  toEpochMs,
+} from "@makerkit/booking-core";
 import type { Booking } from "@makerkit/booking-core";
 import type { MetadataSchemas } from "../metadata.ts";
 import type { OperationOptions } from "../options.ts";
@@ -23,12 +27,15 @@ export async function readMovableBooking<Tx>(
   if (booking === null) throw new BookingError("NOT_FOUND", "Booking not found");
   if (booking.id !== id || booking.tenantId !== operation.tenantId) throw invalidCommandResult();
 
-  assertCanRescheduleBooking({ booking, now: operation.now }, scheduling);
+  assertCanRescheduleBookingForStaff({ booking, now: operation.now }, scheduling);
   if (
     booking.seriesId !== undefined &&
     (scheduling.policy !== undefined || scheduling.placement !== undefined)
   ) {
-    throw validationError("invalid_field", undefined, ["options"]);
+    throw validationError("invalid_field", undefined, [
+      "options",
+      scheduling.policy === undefined ? "placement" : "policy",
+    ]);
   }
   return booking;
 }

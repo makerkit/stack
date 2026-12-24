@@ -272,12 +272,14 @@ async function runMemoryExamples() {
   const history = await clinic.bookings.history({ id: appointment.id });
 
   // README: Book a walk-in and correct its time.
-  const walkIn = await clinic.bookings.create(
-    { bookingTypeId: visit.id, startsAt: new Date().toISOString(), idempotencyKey: "walk-in-51" },
+  const staff = clinic.staff();
+  const arrivedAt = new Date().toISOString();
+  const walkIn = await staff.bookings.create(
+    { bookingTypeId: visit.id, startsAt: arrivedAt, idempotencyKey: "walk-in-51" },
     { placement: "manual", policy: { durationMinutes: 45 } },
   );
 
-  const corrected = await clinic.bookings.reschedule(
+  const corrected = await staff.bookings.reschedule(
     { id: walkIn.id, startsAt: first.startsAt, idempotencyKey: "correct-51" },
     { allowStarted: true, expectedVersion: walkIn.version },
   );
@@ -538,11 +540,13 @@ describe("root README", () => {
         expect(room.createdAt).toBe("2026-11-16T08:00:00.000Z");
         expect(booked.status).toBe("confirmed");
 
-        const walkIn = await client.bookings.create(
-          { bookingTypeId: type.id, startsAt: "2026-11-16T07:50:00Z" },
-          { placement: "manual" },
-        );
-        const moved = await client.bookings.reschedule(
+        const walkIn = await client
+          .staff()
+          .bookings.create(
+            { bookingTypeId: type.id, startsAt: "2026-11-16T07:50:00Z" },
+            { placement: "manual" },
+          );
+        const moved = await client.staff().bookings.reschedule(
           { id: walkIn.id, startsAt: "2026-11-17T18:00:00Z" },
           {
             allowStarted: true,

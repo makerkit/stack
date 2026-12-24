@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { BookingError } from "../../src/errors.ts";
 import { generateSlots } from "../../src/slots/generate-slots.ts";
-import { validateBookingRequest } from "../../src/slots/validate-booking-request.ts";
+import {
+  validateBookingRequest,
+  validateBookingRequestForStaff,
+} from "../../src/slots/validate-booking-request.ts";
 import type { ValidateBookingRequestInput } from "../../src/slots/validate-booking-request.ts";
 import { toEpochMs } from "../../src/time/instant.ts";
 import { request } from "./us002-helpers.ts";
@@ -331,8 +334,10 @@ describe("trusted manual placement", () => {
     const value = { ...input(overrides), placement: "manual" };
     const scheduled = validateBookingRequest(value);
     expect(scheduled).toMatchObject({ valid: false, details: { reason } });
-    expect(validateBookingRequest(value, { placement: "scheduled" })).toEqual(scheduled);
-    expect(validateBookingRequest(value, manual)).toEqual({
+    const forwarded = { maxRangeDays: 62, placement: "manual" };
+    expect(validateBookingRequest(value, forwarded)).toEqual(scheduled);
+    expect(validateBookingRequestForStaff(value, { placement: "scheduled" })).toEqual(scheduled);
+    expect(validateBookingRequestForStaff(value, manual)).toEqual({
       valid: true,
       slot: {
         startsAt: new Date(value.startsAt).toISOString(),
@@ -358,12 +363,12 @@ describe("trusted manual placement", () => {
       },
     });
     const limits = { maxIntervals: 8 };
-    expect(() => validateBookingRequest(value, limits)).toThrowError(
+    expect(() => validateBookingRequestForStaff(value, limits)).toThrowError(
       expect.objectContaining({
         details: expect.objectContaining({ reason: "expansion_too_large" }),
       }),
     );
-    expect(validateBookingRequest(value, { ...manual, ...limits }).valid).toBe(true);
+    expect(validateBookingRequestForStaff(value, { ...manual, ...limits }).valid).toBe(true);
   });
 
   it.each(["2026-06-01T10:00:00.000Z", "2026-06-01T10:00:00.001Z"])(
@@ -371,7 +376,7 @@ describe("trusted manual placement", () => {
     (now) => {
       const bookingType = { ...request().bookingType, bufferAfterMinutes: 5 };
       expect(
-        validateBookingRequest(input({ now, bookingType, blocked: conflict }), manual),
+        validateBookingRequestForStaff(input({ now, bookingType, blocked: conflict }), manual),
       ).toEqual({
         valid: false,
         code: "MIN_NOTICE_VIOLATION",
@@ -391,15 +396,15 @@ describe("trusted manual placement", () => {
       endMs: toEpochMs("2026-06-01T11:00Z"),
     };
     const value = input({ bookingType, blocked: [before], externalBusy: [after] });
-    expect(validateBookingRequest(value, manual).valid).toBe(true);
+    expect(validateBookingRequestForStaff(value, manual).valid).toBe(true);
     after.startMs -= 1;
-    expect(validateBookingRequest(value, manual)).toMatchObject({
+    expect(validateBookingRequestForStaff(value, manual)).toMatchObject({
       valid: false,
       code: "SLOT_UNAVAILABLE",
       details: { reason: "external_busy_overlap" },
     });
     before.endMs += 1;
-    expect(validateBookingRequest(value, manual)).toMatchObject({
+    expect(validateBookingRequestForStaff(value, manual)).toMatchObject({
       valid: false,
       code: "SLOT_UNAVAILABLE",
       details: { reason: "blocked_range_overlap" },
@@ -408,7 +413,7 @@ describe("trusted manual placement", () => {
 
   it.each([false, "force", null])("rejects malformed placement %#", (placement) => {
     expect(() =>
-      validateBookingRequest(input(), { placement: placement as "manual" }),
+      validateBookingRequestForStaff(input(), { placement: placement as "manual" }),
     ).toThrowError(
       expect.objectContaining({
         code: "VALIDATION_FAILED",
@@ -425,7 +430,7 @@ describe("trusted manual placement", () => {
     ["invalid_booking_rule", { bookingType: { ...request().bookingType, slotIntervalMinutes: 0 } }],
   ] as const)("still validates %s before the end cutoff", (reason, overrides) => {
     expect(() =>
-      validateBookingRequest(input({ ...overrides, now: "2027-01-01T00:00Z" }), manual),
+      validateBookingRequestForStaff(input({ ...overrides, now: "2027-01-01T00:00Z" }), manual),
     ).toThrowError(
       expect.objectContaining({
         code: "VALIDATION_FAILED",

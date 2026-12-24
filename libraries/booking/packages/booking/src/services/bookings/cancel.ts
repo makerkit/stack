@@ -19,12 +19,12 @@ import type { BookingsNamespace } from "../../namespaces/bookings.ts";
 export function createBookingCancel<Tx, MIn extends JsonObject, MOut extends JsonObject>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): BookingsNamespace<Tx, MIn, MOut>["cancel"] {
+): BookingsNamespace<Tx, MIn, MOut, true>["cancel"] {
   return async (input, options) => {
     input = snapshotInput(input);
     options = options === undefined ? undefined : snapshotInput(options, ["options"]);
     const expectedVersion = options?.expectedVersion;
-    const scheduling = readSchedulingOptions(options, "cancel");
+    const scheduling = readSchedulingOptions(context, options, "cancel");
     const operationOptions = validateOperationOptions(context, options);
     assertIdentifier(input.id, ["id"]);
     if (input.reason !== undefined && typeof input.reason !== "string") {

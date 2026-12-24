@@ -594,6 +594,46 @@ describe("US021 services over real PostgreSQL", () => {
     });
   }, 600_000);
 
+  it("replays a concurrent winner when a new resource lacks per-call hours", async () => {
+    await fixture(async (pool) => {
+      const tenantId = "roster-replay";
+      const { client } = makeClient(pool, tenantId);
+      await configure(client);
+      await configureTransferDestination(client);
+      const hours = {
+        timeZone: "UTC",
+        rules: [],
+        overrides: [{ date: "2099-01-02", intervals: [{ start: "09:00", end: "12:00" }] }],
+      };
+      const options = { policy: { schedules: { host: hours } } };
+      const request = { ...candidate, idempotencyKey: "same-visit" };
+      // Hold one connection for the twin. Its before hook runs after the first claim lookup.
+      const connection = await pool.connect();
+      try {
+        const twin = createBooking({
+          adapter: postgresAdapter(session(connection), { schema }),
+          clock: { now: () => new Date(now) },
+          hooks: {
+            before: {
+              "booking.create": async () => {
+                await client.staff().bookings.create(request, options);
+                await client.bookingTypes.update({
+                  id: "visit",
+                  assignments: [{ resourceId: "host" }, { resourceId: "other" }],
+                });
+              },
+            },
+          },
+        }).forTenant(tenantId);
+        const replay = await twin.staff().bookings.create(request, options);
+        await assertSingleBooking(client, replay);
+        expect(await client.staff().bookings.create(request, options)).toEqual(replay);
+      } finally {
+        connection.release();
+      }
+    });
+  });
+
   it("admits one manual placement when only the extended duration and buffer collide", async () => {
     await fixture(async (pool) => {
       const rounds = process.env.CI ? 200 : 5;
@@ -604,7 +644,7 @@ describe("US021 services over real PostgreSQL", () => {
         // An hour apart, outside opening hours and off grid. A 30-minute visit and its
         // 30-minute buffer would fit, but the requested 45-minute visit blocks 75 minutes.
         const results = await runRace(pool, tenantId, 2, (contender, transaction, index) =>
-          contender.bookings.create(
+          contender.staff().bookings.create(
             {
               bookingTypeId: "visit",
               startsAt: index === 0 ? "2099-01-02T13:05:00Z" : "2099-01-02T14:05:00Z",

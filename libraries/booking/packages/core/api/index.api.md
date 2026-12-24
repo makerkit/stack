@@ -428,7 +428,7 @@ type ValidateBookingRequestResult = {
   };
 };
 /**
- * Scheduled placement (default) accepts exclusively through generateSlots over [startsAt, startsAt + 1ms).
+ * Accepts exclusively through generateSlots over [startsAt, startsAt + 1ms).
  * Diagnoses rejection with the same source grids and predicates, in order: notice,
  * window, grid, containment, stored conflict, external busy. Detail values are UTC
  * millisecond starts. Malformed inputs/configuration, duration mismatch and exhausted
@@ -438,13 +438,15 @@ type ValidateBookingRequestResult = {
  * Inherits generation limits/defaults and single-resource cardinality. Callers provide
  * complete stored blocked snapshots (including historical buffers); for rescheduling,
  * omit the original allocation. No reservation, mutation or clock read occurs.
- *
+ */
+export declare function validateBookingRequest(input: ValidateBookingRequestInput, options?: GenerateSlotsOptions): ValidateBookingRequestResult;
+/**
  * Trusted servers may specify manual placement to skip notice, booking window,
  * grid and hours. This still validates the full input, rejects ended bookings
  * (now >= endsAt) with MIN_NOTICE_VIOLATION, and checks both conflict snapshots
  * with buffers. Never accept the placement option from end-user input.
  */
-export declare function validateBookingRequest(input: ValidateBookingRequestInput, options?: GenerateSlotsOptions & {
+export declare function validateBookingRequestForStaff(input: ValidateBookingRequestInput, options?: GenerateSlotsOptions & {
   placement?: "scheduled" | "manual";
 }): ValidateBookingRequestResult;
 /** Current booking state and explicit clock instant for deterministic lifecycle guards. */
@@ -468,6 +470,10 @@ interface CancelBookingGuardOptions {
 export declare function assertCanCancelBooking(input: BookingGuardInput, options?: CancelBookingGuardOptions): {
   allowed: true;
 };
+/** Check the original start cutoff unconditionally, including when used as an array callback. */
+export declare function assertCanRescheduleBooking(input: BookingGuardInput): {
+  allowed: true;
+};
 /**
  * Permits only confirmed bookings. Trusted server code may set allowStarted to skip
  * the original start cutoff. Never populate this option from end-user input.
@@ -478,7 +484,7 @@ export declare function assertCanCancelBooking(input: BookingGuardInput, options
  * error details are bounded. Does not authorize, mutate, or validate destination availability;
  * callers validate the destination separately with validateBookingRequest.
  */
-export declare function assertCanRescheduleBooking(input: BookingGuardInput, options?: {
+export declare function assertCanRescheduleBookingForStaff(input: BookingGuardInput, options?: {
   allowStarted?: boolean;
 }): {
   allowed: true;

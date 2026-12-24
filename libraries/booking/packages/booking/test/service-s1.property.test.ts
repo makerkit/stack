@@ -99,9 +99,10 @@ async function assertCandidate(
   // Each candidate starts from the same configuration, allocations and clock. A successful
   // create must never remove availability from the next candidate's initial state.
   const { client, range } = await fixture(input);
-  const { slots } = await client.availability.list({ bookingTypeId: "visit", range }, options);
+  const scope: ReturnType<typeof client.staff> = options ? client.staff() : client;
+  const { slots } = await scope.availability.list({ bookingTypeId: "visit", range }, options);
   const listed = slots.some((slot) => slot.startsAt === startsAt);
-  const { slots: narrowSlots } = await client.availability.list(
+  const { slots: narrowSlots } = await scope.availability.list(
     {
       bookingTypeId: "visit",
       range: {
@@ -113,16 +114,16 @@ async function assertCandidate(
   );
   expect(narrowSlots.some((slot) => slot.startsAt === startsAt)).toBe(listed);
   const candidate = { bookingTypeId: "visit", startsAt };
-  const checked = await client.availability.check(candidate, options);
+  const checked = await scope.availability.check(candidate, options);
   expect(checked.available).toBe(listed);
 
   if (listed) {
-    const booking = await client.bookings.create(candidate, options);
+    const booking = await scope.bookings.create(candidate, options);
     expect(booking.startsAt).toBe(startsAt);
     expect(booking.endsAt).toBe(narrowSlots[0]?.endsAt);
     expect(checked.reason).toBeNull();
   } else {
-    await expect(client.bookings.create(candidate, options)).rejects.toMatchObject({
+    await expect(scope.bookings.create(candidate, options)).rejects.toMatchObject({
       code: checked.reason,
     });
     expect(checked.reason).not.toBeNull();
@@ -137,7 +138,8 @@ describe("US021 service S1/I7 (ADR-0005/0006/0012/0013)", () => {
         fc.asyncProperty(scenario, async (input) => {
           const { client, range, occupiedStartsAt } = await fixture(input);
           const options = source === "stored" ? undefined : { policy: perCallPolicy(input) };
-          const { slots } = await client.availability.list(
+          const scope: ReturnType<typeof client.staff> = options ? client.staff() : client;
+          const { slots } = await scope.availability.list(
             { bookingTypeId: "visit", range },
             options,
           );

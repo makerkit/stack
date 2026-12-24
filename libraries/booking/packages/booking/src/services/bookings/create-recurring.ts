@@ -102,7 +102,7 @@ export function createBookingRecurring<Tx, MIn extends JsonObject, MOut extends 
 ): BookingsNamespace<Tx, MIn, MOut>["createRecurring"] {
   return async (input, options) => {
     input = snapshotInput(input);
-    readSchedulingOptions(options, "createRecurring");
+    readSchedulingOptions(context, options, "createRecurring");
     const scope = validateOperationOptions(context, options);
     if (scope !== undefined || context.transactionBound) {
       throw validationError("recurring_transaction_unsupported", undefined, [

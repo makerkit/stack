@@ -36,11 +36,11 @@ import type { OperationOptions } from "../../options.ts";
 export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends JsonObject>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): BookingsNamespace<Tx, MIn, MOut>["reschedule"] {
+): BookingsNamespace<Tx, MIn, MOut, true>["reschedule"] {
   return async (input, options) => {
     input = snapshotInput(input);
     const mutationOptions = options === undefined ? undefined : snapshotInput(options, ["options"]);
-    const scheduling = readSchedulingOptions(mutationOptions, "reschedule");
+    const scheduling = readSchedulingOptions(context, mutationOptions, "reschedule");
     const operationOptions = validateOperationOptions(context, mutationOptions);
     const expectedVersion = mutationOptions?.expectedVersion;
     if (

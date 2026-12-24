@@ -58,14 +58,14 @@ import { validateBookingDuration } from "../booking-types/create-read.ts";
 export function createBookingCreate<Tx, MIn extends JsonObject, MOut extends JsonObject>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): BookingsNamespace<Tx, MIn, MOut>["create"] {
+): BookingsNamespace<Tx, MIn, MOut, true>["create"] {
   return createReservation(context, tenantId, false);
 }
 
 export function createBookingHold<Tx, MIn extends JsonObject, MOut extends JsonObject>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): BookingsNamespace<Tx, MIn, MOut>["hold"] {
+): BookingsNamespace<Tx, MIn, MOut, true>["hold"] {
   return createReservation(context, tenantId, true);
 }
 
@@ -73,10 +73,10 @@ function createReservation<Tx, MIn extends JsonObject, MOut extends JsonObject>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
   hold: boolean,
-): BookingsNamespace<Tx, MIn, MOut>["create"] {
+): BookingsNamespace<Tx, MIn, MOut, true>["create"] {
   return async (input, options) => {
     input = snapshotInput(input);
-    const scheduling = readSchedulingOptions(options, hold ? "hold" : "create");
+    const scheduling = readSchedulingOptions(context, options, hold ? "hold" : "create");
     options = validateOperationOptions(context, options);
     let holdTtlMinutes: number | undefined;
     if (hold) {
