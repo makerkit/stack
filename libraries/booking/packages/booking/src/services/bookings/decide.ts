@@ -1,3 +1,4 @@
+import { readSchedulingOptions } from "../../internal/scheduling-policy.ts";
 import { executeBookingMutation } from "../../internal/booking-mutation.ts";
 import { BookingError } from "@makerkit/booking-core";
 import type { Booking, JsonObject } from "@makerkit/booking-core";
@@ -36,6 +37,7 @@ export function createBookingDecision<Tx, MOut extends JsonObject>(
     options?: MutationOptions<Tx>,
   ): Promise<Booking<MOut>> => {
     input = snapshotInput(input);
+    readSchedulingOptions(context, options, action);
     options = options === undefined ? undefined : snapshotInput(options, ["options"]);
     const { id, idempotencyKey } = input;
     const expectedVersion = options?.expectedVersion;

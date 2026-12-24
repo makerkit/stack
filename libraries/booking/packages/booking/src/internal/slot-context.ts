@@ -4,7 +4,7 @@ import {
   fromEpochMs,
   parseInterval,
   toEpochMs,
-  validateBookingRequest,
+  validateBookingRequestForStaff,
 } from "@makerkit/booking-core";
 import type {
   Assignment,
@@ -40,6 +40,7 @@ interface ResourceSchedule {
 }
 
 export interface SlotContext {
+  manual?: { allowEnded: boolean };
   bookingType: BookingType;
   resources: ResourceSchedule[];
   selectOne: boolean;
@@ -50,6 +51,28 @@ export function assertRoundRobinSupported<Tx>(context: ServiceContext<Tx, Metada
   if (context.adapter.capabilities.roundRobin !== true) {
     throw validationError("unsupported_assignment_strategy", "round-robin", ["assignmentStrategy"]);
   }
+}
+
+/** Classify once at the request clock using the effective duration, even across lock waits. */
+export function isHistoricalRoundRobin<Tx>(
+  context: ServiceContext<Tx, MetadataSchemas>,
+  slot: SlotContext,
+  resourceId: string | undefined,
+  startsAt: string,
+  nowMs: number,
+): boolean {
+  if (!slot.selectOne || !slot.manual?.allowEnded) return false;
+  const endMs = toEpochMs(startsAt) + slot.bookingType.durationMinutes * 60_000;
+  if (nowMs < endMs) return false;
+
+  // A live roster cannot tell us who actually performed a past service.
+  if (resourceId === undefined) {
+    throw validationError("resource_mismatch", resourceId, ["resourceId"]);
+  }
+  if (!context.adapter.capabilities.historicalRoundRobin) {
+    throw validationError("unsupported_assignment_strategy", "round-robin", ["bookingTypeId"]);
+  }
+  return true;
 }
 
 /** Loads active tenant-local configuration without reading the operation clock. */
@@ -179,6 +202,18 @@ async function resolveResourceSchedule<Tx>(
   };
 }
 
+function placementDeadline(context: SlotContext, startsAt: string): { noticeThrough?: string } {
+  // Retain the version checks even when there is no destination deadline.
+  if (context.manual?.allowEnded) return {};
+
+  // Storage checks an inclusive cutoff under lock. The end of a visit is exclusive.
+  const start = toEpochMs(startsAt);
+  const cutoff = context.manual
+    ? start + context.bookingType.durationMinutes * 60_000 - 1
+    : start - context.bookingType.minNoticeMinutes * 60_000;
+  return { noticeThrough: fromEpochMs(cutoff) };
+}
+
 /** Record only resources admitted by the availability check; storage verifies them before writing. */
 export function bookingAdmission(
   context: SlotContext,
@@ -187,8 +222,8 @@ export function bookingAdmission(
 ) {
   const admitted = new Set(resourceIds);
   return {
+    ...placementDeadline(context, startsAt),
     bookingTypeVersion: context.bookingType.version,
-    noticeThrough: fromEpochMs(toEpochMs(startsAt) - context.bookingType.minNoticeMinutes * 60_000),
     resources: context.resources
       .filter(({ resourceId }) => admitted.has(resourceId))
       .map(({ resourceId, resourceVersion, schedule }) => ({
@@ -218,7 +253,7 @@ export function sameAdmissionVersions(previous: SlotContext, current: SlotContex
 }
 
 export function validateSlotRequest(
-  { bookingType, resources, selectOne, seats }: SlotContext,
+  { bookingType, resources, selectOne, seats, manual }: SlotContext,
   blocked: Map<string, BlockedRange[]>,
   startsAt: InstantInput,
   now: string,
@@ -237,7 +272,7 @@ export function validateSlotRequest(
             code: "SLOT_UNAVAILABLE",
             details: { reason: "blocked_range_overlap", value: String(startsAt) },
           }
-        : validateBookingRequest(
+        : validateBookingRequestForStaff(
             {
               schedule,
               bookingType,
@@ -247,7 +282,9 @@ export function validateSlotRequest(
               externalBusy: [],
               now,
             },
-            { maxRangeDays },
+            manual
+              ? { maxRangeDays, placement: "manual", allowEnded: manual.allowEnded }
+              : { maxRangeDays },
           );
     if (!result.valid) {
       if (!selectOne) return result;

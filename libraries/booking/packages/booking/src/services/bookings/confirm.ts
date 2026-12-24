@@ -1,3 +1,4 @@
+import { readSchedulingOptions } from "../../internal/scheduling-policy.ts";
 import { executeBookingMutation } from "../../internal/booking-mutation.ts";
 import { afterBooking, assertAfterHookScope, beforeBooking } from "../../internal/booking-hooks.ts";
 import { BookingError } from "@makerkit/booking-core";
@@ -22,6 +23,7 @@ export function createBookingConfirm<Tx, MIn extends JsonObject, MOut extends Js
 ): BookingsNamespace<Tx, MIn, MOut>["confirm"] {
   return async (input, options) => {
     input = snapshotInput(input);
+    readSchedulingOptions(context, options, "confirm");
     options = options === undefined ? undefined : snapshotInput(options, ["options"]);
     const expectedVersion = options?.expectedVersion;
     const operationOptions = validateOperationOptions(context, options);

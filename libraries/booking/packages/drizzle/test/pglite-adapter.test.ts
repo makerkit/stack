@@ -1,3 +1,4 @@
+import { createBooking } from "@makerkit/booking";
 import { migrations } from "@makerkit/booking-postgres";
 import { migrate } from "@makerkit/stack-kit/sql";
 import { fromPGlite } from "@makerkit/stack-kit/sql/pglite";
@@ -59,6 +60,39 @@ describe("US011 PGlite under Drizzle", () => {
         code: "ADAPTER_ERROR",
         details: { reason: "row_decode_failed" },
       });
+    });
+  }, 30_000);
+
+  it("keeps the next host when staff record an ended visit inside a Drizzle transaction", async () => {
+    await withDriver(async (database) => {
+      const clock = { now: () => new Date("2030-06-10T09:00:00Z") };
+      const adapter = drizzleAdapter(database, { schema: driverSchema, clock });
+      const client = createBooking({ adapter, clock }).forTenant("team");
+      const schedule = await client.schedules.create({ name: "Hours", timeZone: "UTC", rules: [] });
+      const hosts = ["a", "b"] as const;
+      for (const id of hosts) await client.resources.create({ id, kind: "person", name: id });
+      const type = await client.bookingTypes.create({
+        name: "Visit",
+        durationMinutes: 30,
+        assignmentStrategy: "round-robin",
+        assignments: [
+          { resourceId: hosts[0], scheduleId: schedule.id },
+          { resourceId: hosts[1], scheduleId: schedule.id },
+        ],
+      });
+      const input = { bookingTypeId: type.id, startsAt: "2030-06-10T08:30:00Z", resourceId: "a" };
+      await database.transaction(async (transaction) => {
+        await client
+          .staff()
+          .bookings.create(input, { transaction, placement: "manual", allowEnded: true });
+      });
+      const next = await client
+        .staff()
+        .bookings.create(
+          { bookingTypeId: type.id, startsAt: "2030-06-10T10:00:00Z" },
+          { placement: "manual" },
+        );
+      expect(next.allocations[0]?.resourceId).toBe("a");
     });
   }, 30_000);
 

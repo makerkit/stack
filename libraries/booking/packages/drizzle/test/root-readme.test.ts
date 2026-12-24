@@ -271,6 +271,22 @@ async function runMemoryExamples() {
 
   const history = await clinic.bookings.history({ id: appointment.id });
 
+  // README: Book a walk-in and correct its time.
+  const staff = clinic.staff();
+  const arrivedAt = new Date().toISOString();
+  const walkIn = await staff.bookings.create(
+    { bookingTypeId: visit.id, startsAt: arrivedAt, idempotencyKey: "walk-in-51" },
+    { placement: "manual", policy: { durationMinutes: 45 } },
+  );
+
+  const corrected = await staff.bookings.reschedule(
+    { id: walkIn.id, startsAt: first.startsAt, idempotencyKey: "correct-51" },
+    { allowStarted: true, expectedVersion: walkIn.version },
+  );
+  expect(corrected).toMatchObject({ id: walkIn.id, startsAt: first.startsAt, version: 2 });
+  expect(Date.parse(corrected.endsAt) - Date.parse(corrected.startsAt)).toBe(45 * 60_000);
+  await clinic.bookings.cancel({ id: corrected.id });
+
   // README: Move a booking to another crew or booking type.
   const crewAppointment = await clinic.bookings.create({
     bookingTypeId: visit.id,
@@ -441,7 +457,7 @@ afterEach(() => {
 describe("root README", () => {
   it("compiles every TypeScript example in a test", () => {
     const examples = rootReadmeExamples();
-    expect(examples).toHaveLength(22);
+    expect(examples).toHaveLength(23);
 
     for (const example of examples) {
       expect(importedNames(sources)).toEqual(expect.arrayContaining(importedNames(example)));
@@ -523,6 +539,42 @@ describe("root README", () => {
 
         expect(room.createdAt).toBe("2026-11-16T08:00:00.000Z");
         expect(booked.status).toBe("confirmed");
+
+        const staff = client.staff();
+        const historical = { placement: "manual", allowEnded: true } as const;
+        const previous = await staff.bookings.create(
+          { bookingTypeId: type.id, startsAt: "2026-11-15T07:00:00Z" },
+          historical,
+        );
+        const corrected = await staff.bookings.reschedule(
+          { id: previous.id, startsAt: "2026-11-15T06:30:00Z" },
+          { ...historical, allowStarted: true, expectedVersion: previous.version },
+        );
+        expect(corrected).toMatchObject({ id: previous.id, endsAt: "2026-11-15T07:00:00.000Z" });
+        expect(
+          await staff.availability.check(
+            { bookingTypeId: type.id, startsAt: corrected.startsAt },
+            historical,
+          ),
+        ).toEqual({ available: false, reason: "SLOT_UNAVAILABLE" });
+
+        const walkIn = await client
+          .staff()
+          .bookings.create(
+            { bookingTypeId: type.id, startsAt: "2026-11-16T07:50:00Z" },
+            { placement: "manual" },
+          );
+        const moved = await client.staff().bookings.reschedule(
+          { id: walkIn.id, startsAt: "2026-11-17T18:00:00Z" },
+          {
+            allowStarted: true,
+            policy: {
+              durationMinutes: 45,
+              schedule: { timeZone: "UTC", rules: [{ weekday: 2, start: "18:00", end: "19:00" }] },
+            },
+          },
+        );
+        expect(moved).toMatchObject({ id: walkIn.id, endsAt: "2026-11-17T18:45:00.000Z" });
       }
 
       clock.advance(60_000);

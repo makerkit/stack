@@ -3,6 +3,7 @@ import type { BookingHookContext, BookingHooks } from "../hooks.ts";
 import type { MetadataSchemas } from "../metadata.ts";
 import type { OperationOptions } from "../options.ts";
 import { createBookingRead } from "../services/bookings/read.ts";
+import type { SchedulingOverrides } from "./scheduling-policy.ts";
 import type { ServiceContext } from "./context.ts";
 import { resolveOperationScope } from "./operation-scope.ts";
 import { validationError } from "./validation.ts";
@@ -42,6 +43,7 @@ export async function beforeBooking<Tx, Key extends keyof Before>(
   tenantId: string,
   input: Parameters<NonNullable<Before[Key]>>[0],
   options?: OperationOptions<Tx>,
+  scheduling?: SchedulingOverrides,
 ): Promise<void | { metadata: JsonObject }> {
   const callback = context.hooks?.before?.[key] as
     | ((
@@ -52,7 +54,10 @@ export async function beforeBooking<Tx, Key extends keyof Before>(
   if (callback) {
     resolveOperationScope(context.boundOptions, options);
     try {
-      return await callback(structuredClone(input), hookContext(context, tenantId, options));
+      return await callback(structuredClone(input), {
+        ...hookContext(context, tenantId, options),
+        ...structuredClone(scheduling),
+      });
     } catch (error) {
       throw new BeforeHookFailure(error);
     }

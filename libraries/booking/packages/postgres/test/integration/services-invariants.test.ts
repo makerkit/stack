@@ -594,6 +594,85 @@ describe("US021 services over real PostgreSQL", () => {
     });
   }, 600_000);
 
+  it("replays a concurrent winner when a new resource lacks per-call hours", async () => {
+    await fixture(async (pool) => {
+      const tenantId = "roster-replay";
+      const { client } = makeClient(pool, tenantId);
+      await configure(client);
+      await configureTransferDestination(client);
+      const hours = {
+        timeZone: "UTC",
+        rules: [],
+        overrides: [{ date: "2099-01-02", intervals: [{ start: "09:00", end: "12:00" }] }],
+      };
+      const options = { policy: { schedules: { host: hours } } };
+      const request = { ...candidate, idempotencyKey: "same-visit" };
+      // Hold one connection for the twin. Its before hook runs after the first claim lookup.
+      const connection = await pool.connect();
+      try {
+        const twin = createBooking({
+          adapter: postgresAdapter(session(connection), { schema }),
+          clock: { now: () => new Date(now) },
+          hooks: {
+            before: {
+              "booking.create": async () => {
+                await client.staff().bookings.create(request, options);
+                await client.bookingTypes.update({
+                  id: "visit",
+                  assignments: [{ resourceId: "host" }, { resourceId: "other" }],
+                });
+              },
+            },
+          },
+        }).forTenant(tenantId);
+        const replay = await twin.staff().bookings.create(request, options);
+        await assertSingleBooking(client, replay);
+        expect(await client.staff().bookings.create(request, options)).toEqual(replay);
+      } finally {
+        connection.release();
+      }
+    });
+  });
+
+  it.each([false, true])(
+    "admits one manual placement on a buffered conflict (allowEnded=%s)",
+    async (allowEnded) => {
+      await fixture(async (pool) => {
+        const rounds = process.env.CI ? 200 : 5;
+        for (let round = 0; round < rounds; round++) {
+          const tenantId = `manual-race-${allowEnded}-${round}`;
+          const day = allowEnded ? "2001-01-02" : "2099-01-02";
+          const { client, adapter } = makeClient(pool, tenantId);
+          await configure(client);
+          // An hour apart, outside opening hours and off grid. A 30-minute visit and its
+          // 30-minute buffer would fit, but the requested 45-minute visit blocks 75 minutes.
+          const results = await runRace(pool, tenantId, 2, (contender, transaction, index) =>
+            contender.staff().bookings.create(
+              {
+                bookingTypeId: "visit",
+                startsAt: day + (index === 0 ? "T13:05:00Z" : "T14:05:00Z"),
+                idempotencyKey: `walk-in-${index}`,
+              },
+              { transaction, placement: "manual", allowEnded, policy: { durationMinutes: 45 } },
+            ),
+          );
+          assertOneWinner(results, "SLOT_UNAVAILABLE");
+          const winner = results.find((result) => result.status === "fulfilled");
+          if (winner?.status !== "fulfilled") throw new Error("Missing winner");
+          await assertSingleBooking(client, winner.value);
+          const loser = results.findIndex((result) => result.status === "rejected");
+          const claim = await adapter.read.idempotency.find({
+            tenantId,
+            scope: "bookings.create",
+            key: `walk-in-${loser}`,
+          });
+          expect(claim).toBeNull();
+        }
+      });
+    },
+    600_000,
+  );
+
   it("ADR-0022: partially overlapping resource sets have one atomic winner", async () => {
     await fixture(async (pool) => {
       const rounds = process.env.CI ? 200 : 5;
@@ -816,6 +895,101 @@ describe("US021 services over real PostgreSQL", () => {
       }
     });
   }, 600_000);
+
+  it("preserves live rotation across concurrent historical entries and independent tenants", async () => {
+    await fixture(async (pool) => {
+      const tenantId = "historical-pool";
+      const { client } = makeClient(pool, tenantId);
+      const hosts = ["a", "b"] as const;
+      const setupPool = async (owner: Client) => {
+        const schedule = await owner.schedules.create({
+          name: "Hours",
+          timeZone: "UTC",
+          rules: [],
+        });
+        for (const id of hosts) await owner.resources.create({ id, kind: "person", name: id });
+        await owner.bookingTypes.create({
+          id: "pool",
+          name: "Pool",
+          durationMinutes: 30,
+          assignmentStrategy: "round-robin",
+          assignments: [
+            { resourceId: hosts[0], scheduleId: schedule.id },
+            { resourceId: hosts[1], scheduleId: schedule.id },
+          ],
+        });
+      };
+      const other = client.forTenant("other-tenant");
+      await setupPool(client);
+      await setupPool(other);
+      const manual = { placement: "manual" } as const;
+      const historical = { ...manual, allowEnded: true };
+      const live = { bookingTypeId: "pool", startsAt };
+      const past = { bookingTypeId: "pool", startsAt: "2098-01-01T00:00:00Z", resourceId: "a" };
+      await other.staff().bookings.create(live, manual);
+      const receipt = { ...past, idempotencyKey: "initial" };
+      const recorded = await client.staff().bookings.create(receipt, historical);
+      expect(await client.staff().bookings.create(receipt, historical)).toEqual(recorded);
+
+      const rounds = process.env.CI ? 200 : 5;
+      for (let i = 0; i < rounds; i++) {
+        const results = await runRace(pool, tenantId, 2, (contender, transaction, index) => {
+          const request = index === 0 ? live : past;
+          const start = Date.parse(request.startsAt) + (i + 1) * 3_600_000;
+          return contender.staff().bookings.create(
+            {
+              ...request,
+              startsAt: new Date(start).toISOString(),
+              idempotencyKey: `race-${i}-${index}`,
+            },
+            { ...historical, transaction },
+          );
+        });
+        expect(results).toMatchObject([
+          { status: "fulfilled", value: { allocations: [{ resourceId: hosts[i % 2] }] } },
+          { status: "fulfilled", value: { allocations: [{ resourceId: "a" }] } },
+        ]);
+      }
+      const next = await other
+        .staff()
+        .bookings.create({ ...live, startsAt: "2099-01-03T09:00:00Z" }, manual);
+      expect(next.allocations[0]?.resourceId).toBe("b");
+    });
+  }, 600_000);
+
+  it("rejects replacement hours on a replayed series move", async () => {
+    await fixture(async (pool) => {
+      const { client } = makeClient(pool, "series-replay");
+      await configure(client);
+      const schedule = await client.schedules.create({
+        name: "Daily",
+        timeZone: "UTC",
+        rules: [
+          { weekday: 5, start: "09:00", end: "12:00" },
+          { weekday: 6, start: "09:00", end: "12:00" },
+        ],
+      });
+      await client.bookingTypes.update({
+        id: "visit",
+        assignments: [{ resourceId: "host", scheduleId: schedule.id }],
+      });
+      const { bookings } = await client.bookings.createRecurring({
+        ...candidate,
+        recurrence: { frequency: "daily", count: 2, timeZone: "UTC" },
+      });
+      const id = bookings[0]!.id;
+      const move = { id, startsAt: destination, idempotencyKey: "move" };
+      const moved = await client.bookings.reschedule(move);
+      await expect(
+        client.staff().bookings.reschedule(move, { policy: { schedule } }),
+      ).rejects.toMatchObject({
+        code: "VALIDATION_FAILED",
+        details: { path: ["options", "policy"] },
+      });
+      expect(await client.bookings.reschedule(move)).toEqual(moved);
+      expect((await client.bookings.history({ id })).events).toHaveLength(2);
+    });
+  });
 
   it("round-robin serializes selection and hands out one distinct host per concurrent booking", async () => {
     await fixture(async (pool) => {

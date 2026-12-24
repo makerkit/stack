@@ -37,6 +37,15 @@ A query-only executor with an injected clock has only the statement sample for
 ordinary commands. It cannot roll back a completed statement. Use a transactional
 executor for advancing simulated clocks, or use the database clock.
 
+For manual placement the inclusive cutoff is one millisecond before the end.
+An injected clock needs a transactional executor to recheck that cutoff.
+Staff recording a past visit can explicitly set `allowEnded: true` to omit
+`noticeThrough`. Keep the admission versions, resource locks, allocations,
+quota periods and approval deadline. A move also requires `allowStarted: true`
+to omit the original start guard. Include each enabled permission in request
+identity. The requested time determines occupancy and limits. The operation
+clock still determines the event timestamp and claim expiry.
+
 A recurring request carries the first start’s notice cutoff on every member.
 For pending bookings that need zero notice, use the preceding millisecond.
 The final command sets `completeSeries` and flushes the deferred publication

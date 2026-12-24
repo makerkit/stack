@@ -19,18 +19,22 @@ import { DEFAULT_MAX_EXPANSION_INTERVALS } from "@makerkit/booking-core";
 const MAX_SUPPLIED_INTERVALS = DEFAULT_MAX_EXPANSION_INTERVALS;
 
 /** Rejects schedules whose final aggregate exceeds the supplied-interval budget. */
-export function validateScheduleBudget(rules: WeeklyRule[], overrides: DateOverride[]): void {
+export function validateScheduleBudget(
+  rules: WeeklyRule[],
+  overrides: DateOverride[],
+  prefix: ValidationPath = [],
+): void {
   let count = rules.length;
   for (const override of overrides) {
     count += override.intervals.length;
   }
 
-  assertIntervalBudget(count);
+  assertIntervalBudget(count, [...prefix, "overrides"]);
 }
 
-function assertIntervalBudget(count: number): void {
+function assertIntervalBudget(count: number, path: ValidationPath): void {
   if (count > MAX_SUPPLIED_INTERVALS) {
-    throw validationError("expansion_too_large", count, ["overrides"]);
+    throw validationError("expansion_too_large", count, path);
   }
 }
 
@@ -52,13 +56,14 @@ function parseScheduleInterval(value: unknown, path: ValidationPath): WallTimeIn
 }
 
 /** Validates and detaches weekly rules, preserving core wall-time parser reasons. */
-export function validateScheduleRules(value: unknown): WeeklyRule[] {
-  value = snapshotArray(value, ["rules"]);
-  assertArray(value, ["rules"]);
-  assertIntervalBudget(value.length);
+export function validateScheduleRules(value: unknown, prefix: ValidationPath = []): WeeklyRule[] {
+  const field = [...prefix, "rules"];
+  value = snapshotArray(value, field);
+  assertArray(value, field);
+  assertIntervalBudget(value.length, field);
 
   return Array.from(value, (rule: unknown, index) => {
-    const path = ["rules", index];
+    const path = [...field, index];
     rule = snapshotInput(rule, path);
     assertInput(rule, path);
 
@@ -72,14 +77,18 @@ export function validateScheduleRules(value: unknown): WeeklyRule[] {
 }
 
 /** Validates override dates and intervals; empty intervals represent a closed date. */
-export function validateScheduleOverrides(value: unknown): DateOverride[] {
-  value = snapshotArray(value, ["overrides"]);
-  assertArray(value, ["overrides"]);
+export function validateScheduleOverrides(
+  value: unknown,
+  prefix: ValidationPath = [],
+): DateOverride[] {
+  const field = [...prefix, "overrides"];
+  value = snapshotArray(value, field);
+  assertArray(value, field);
   const dates = new Set<string>();
   let intervalCount = 0;
 
   return Array.from(value, (override: unknown, index) => {
-    const path = ["overrides", index];
+    const path = [...field, index];
     override = snapshotInput(override, path);
     assertInput(override, path);
 
@@ -91,7 +100,7 @@ export function validateScheduleOverrides(value: unknown): DateOverride[] {
 
     const entries = snapshotArray(override.intervals, [...path, "intervals"]);
     intervalCount += entries.length;
-    assertIntervalBudget(intervalCount);
+    assertIntervalBudget(intervalCount, field);
 
     const intervals = Array.from(entries, (interval: unknown, intervalIndex) =>
       parseScheduleInterval(interval, [...path, "intervals", intervalIndex]),
@@ -102,8 +111,8 @@ export function validateScheduleOverrides(value: unknown): DateOverride[] {
 }
 
 /** Validates an IANA schedule zone with a field-specific diagnostic. */
-export function validateScheduleTimeZone(value: string): string {
-  return parseField(value, ["timeZone"], parseTimeZone);
+export function validateScheduleTimeZone(value: string, prefix: ValidationPath = []): string {
+  return parseField(value, [...prefix, "timeZone"], parseTimeZone);
 }
 
 /** Validates creation fields before any resource lookup or command dispatch. */

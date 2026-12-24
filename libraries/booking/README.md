@@ -57,6 +57,24 @@ pnpm add -D @electric-sql/pglite
 
 With Drizzle, add `@makerkit/booking-drizzle` and `drizzle-orm` as well.
 
+## Upgrade to Booking 1.1.0
+
+Upgrade the Booking packages your app uses together, including the PostgreSQL
+or Drizzle adapter. The database schema stays at version 1. Stack Kit and Forms
+have their own releases.
+
+Ordinary calls keep their existing rules. After checking staff permissions in
+your app, use [`client.staff()`](#book-a-walk-in-and-correct-its-time) for a
+walk-in or [replace hours for one visit](packages/booking/README.md#server-scheduling-options).
+In a transaction use `tx.staff()` on the callback client. If a test double
+implements the full `BookingClient` interface, add `staff()` or use the memory adapter.
+
+With an injected PostgreSQL adapter clock, manual writes with an end cutoff need a transactional
+executor such as `fromPg(pool)` to check the end time after a lock wait.
+[Database time](packages/postgres/README.md#the-adapter-clock) also works with query-only executors
+for that check. Recording a finished round-robin visit always requires a transactional executor
+to keep the next host’s turn.
+
 ## First booking in 5 calls
 
 `createTestBooking()` runs Booking's real PostgreSQL migrations on an in-process
@@ -346,6 +364,11 @@ Availability lists each slot with its eligible hosts. Creating a booking
 reserves one available host, rotating in resource ID order after the last
 successful booking. Pass `resourceId` to pin the host. An idempotent retry
 returns the original booking and leaves the rotation in place.
+
+When [recording a finished visit](packages/booking/README.md#record-a-visit-after-it-ends),
+pass the actual host’s `resourceId` to both the check and the create call.
+The host keeps their place in the rotation. In-progress and future appointments
+advance it as usual, even when `allowEnded` is enabled.
 
 ### Reserve seats in a shared resource
 
@@ -671,9 +694,9 @@ with `IDEMPOTENCY_KEY_REUSED`.
 
 ### Reschedule or cancel a booking
 
-`bookings.reschedule` moves a confirmed booking to a new start and keeps its ID,
+By default, `bookings.reschedule` moves a confirmed booking to a new start and keeps its ID,
 duration, seats and resources. `bookings.cancel` releases a held, pending or
-confirmed booking. Both work only before the booking starts; afterwards they fail
+confirmed booking. Ordinary calls require a future start. At or after the start they fail
 with `INVALID_TRANSITION` and `details.reason: "booking_started"`.
 
 Bookings carry a `version`. Pass the version you last showed the user as
@@ -699,6 +722,42 @@ For a move picker, use `availability.listForReschedule({ bookingId, range })`. I
 excludes the appointment's own allocations and quota usage while preserving its
 duration, seats, and resources. Pass the returned `bookingVersion` as
 `expectedVersion` when submitting the selection.
+
+### Book a walk-in and correct its time
+
+Authorize the staff member in your app before calling `clinic.staff()`.
+Build the second argument on the server and keep it separate from the request body. Here a receptionist records a 45-minute
+walk-in, then moves it to the slot freed above. The booking keeps its ID,
+history and 45-minute duration. Reuse the original start timestamp on retries.
+
+```ts
+const staff = clinic.staff();
+const arrivedAt = new Date().toISOString();
+const walkIn = await staff.bookings.create(
+  { bookingTypeId: visit.id, startsAt: arrivedAt, idempotencyKey: "walk-in-51" },
+  { placement: "manual", policy: { durationMinutes: 45 } },
+);
+
+const corrected = await staff.bookings.reschedule(
+  { id: walkIn.id, startsAt: first.startsAt, idempotencyKey: "correct-51" },
+  { allowStarted: true, expectedVersion: walkIn.version },
+);
+```
+
+- `placement: "manual"` accepts a specific time outside public hours, grid,
+  notice and booking window. By default the visit must end in the future.
+- To [record a visit after it ends](packages/booking/README.md#record-a-visit-after-it-ends),
+  add `allowEnded: true` to manual placement. Use it on check and create.
+  A move also requires `allowStarted: true`. For a finished round-robin visit,
+  supply the actual host on creation. Moves keep the original host. Conflicts, buffers, capacity,
+  limits and approval deadlines still apply.
+- `allowStarted: true` lifts the original start cutoff for cancellation, move
+  previews and moves. The new time follows normal rules unless you also request
+  manual placement.
+- `policy` can supply a different duration or replace hours for one call. Pass
+  the same policy when listing, checking and booking. For separate host calendars
+  use `policy.schedules` keyed by resource ID. See the
+  [server options](packages/booking/README.md#server-scheduling-options) for supported combinations.
 
 ### Move a booking to another crew or booking type
 

@@ -415,7 +415,7 @@ interface ValidateBookingRequestInput extends SlotContextInput {
 type SlotRejectionCode = "OUTSIDE_AVAILABILITY" | "MIN_NOTICE_VIOLATION" | "OUTSIDE_BOOKING_WINDOW" | "SLOT_UNAVAILABLE";
 /** Deterministic business-rejection reasons. GROWABLE in minor releases. */
 type SlotRejectionReason = "min_notice" | "outside_booking_window" | "off_grid" | "outside_availability" | "blocked_range_overlap" | "external_busy_overlap";
-/** Accepted generated slot, or expected rejection with its normalized requested start. */
+/** Accepted slot, or expected rejection with its normalized requested start. */
 type ValidateBookingRequestResult = {
   valid: true;
   slot: Slot;
@@ -438,9 +438,21 @@ type ValidateBookingRequestResult = {
  * Inherits generation limits/defaults and single-resource cardinality. Callers provide
  * complete stored blocked snapshots (including historical buffers); for rescheduling,
  * omit the original allocation. No reservation, mutation or clock read occurs.
- * Module-level only until the public-surface story publishes the root export.
  */
 export declare function validateBookingRequest(input: ValidateBookingRequestInput, options?: GenerateSlotsOptions): ValidateBookingRequestResult;
+/**
+ * Trusted servers may specify manual placement to skip notice, booking window,
+ * grid and hours. Ended visits (now >= endsAt) fail with MIN_NOTICE_VIOLATION
+ * unless allowEnded is true. Both conflict snapshots and buffers still apply.
+ * Never accept these options from end-user input.
+ */
+export declare function validateBookingRequestForStaff(input: ValidateBookingRequestInput, options?: GenerateSlotsOptions & ({
+  placement?: "scheduled";
+  allowEnded?: never;
+} | {
+  placement: "manual";
+  allowEnded?: boolean;
+})): ValidateBookingRequestResult;
 /** Current booking state and explicit clock instant for deterministic lifecycle guards. */
 interface BookingGuardInput {
   booking: Pick<Booking, "status" | "startsAt">;
@@ -462,16 +474,23 @@ interface CancelBookingGuardOptions {
 export declare function assertCanCancelBooking(input: BookingGuardInput, options?: CancelBookingGuardOptions): {
   allowed: true;
 };
+/** Check the original start cutoff unconditionally, including when used as an array callback. */
+export declare function assertCanRescheduleBooking(input: BookingGuardInput): {
+  allowed: true;
+};
 /**
- * Validates structure and instants, then permits only confirmed bookings before their start.
+ * Permits only confirmed bookings. Trusted server code may set allowStarted to skip
+ * the original start cutoff. Never populate this option from end-user input.
  * Rescheduling is an operation, not a same-status lifecycle transition. Status failure
  * precedes the cutoff: INVALID_TRANSITION carries invalid_reschedule_status or booking_started.
- * There is no started-booking override. Malformed structure uses invalid_booking_guard;
+ * Malformed structure/options use invalid_booking_guard;
  * unknown statuses use invalid_booking_status. Instant parser reasons propagate and all
  * error details are bounded. Does not authorize, mutate, or validate destination availability;
  * callers validate the destination separately with validateBookingRequest.
  */
-export declare function assertCanRescheduleBooking(input: BookingGuardInput): {
+export declare function assertCanRescheduleBookingForStaff(input: BookingGuardInput, options?: {
+  allowStarted?: boolean;
+}): {
   allowed: true;
 };
 /** An instant and the explicit viewer zone used to present it. */

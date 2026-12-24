@@ -1,3 +1,4 @@
+import type { SchedulingPolicy } from "./options.ts";
 import type { Booking, JsonObject } from "@makerkit/booking-core";
 import type {
   ApproveBookingInput,
@@ -15,6 +16,11 @@ import type {
 
 /** Tenant-scoped booking reads available to hooks. Before hooks see the operation's transaction. */
 export interface BookingHookContext<M extends JsonObject = JsonObject> {
+  /** Isolated copies of the trusted options supplied to this operation, available in before hooks. */
+  readonly policy?: SchedulingPolicy;
+  readonly placement?: "scheduled" | "manual";
+  readonly allowStarted?: boolean;
+  readonly allowEnded?: boolean;
   readonly tenantId: string;
   readonly bookings: {
     get(input: GetBookingInput): ReturnType<BookingsNamespace<never, JsonObject, M>["get"]>;

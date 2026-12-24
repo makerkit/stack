@@ -86,6 +86,27 @@ describe("US015 confirmed create (ADR-0006/0010/0013/0017/0020, I1–I4/R3/R5)",
     },
   );
 
+  it("reapplies external hours and duration while refreshing the stored buffer after a concurrent edit", async () => {
+    const { adapter, client } = await setup();
+    const execute = adapter.execute.bind(adapter);
+    const policy = {
+      durationMinutes: 45,
+      schedule: { timeZone: "UTC", rules: [{ weekday: 5 as const, start: "13:00", end: "15:00" }] },
+    };
+    vi.spyOn(adapter, "execute").mockImplementationOnce(async (command, options) => {
+      await client.bookingTypes.update({ id: "type", durationMinutes: 60, bufferAfterMinutes: 15 });
+      policy.durationMinutes = 10;
+      policy.schedule.rules.length = 0;
+      return execute(command, options);
+    });
+
+    const booking = await client
+      .staff()
+      .bookings.create({ bookingTypeId: "type", startsAt: "2026-11-20T13:00:00Z" }, { policy });
+    expect(booking.endsAt).toBe("2026-11-20T13:45:00.000Z");
+    expect(booking.allocations[0]?.blockedEndsAt).toBe("2026-11-20T14:00:00.000Z");
+  });
+
   it("books the duration current at the write when the type is edited after admission", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(now));

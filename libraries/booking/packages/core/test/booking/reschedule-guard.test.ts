@@ -1,7 +1,10 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import type { BookingGuardInput } from "../../src/booking/guard-contracts.ts";
-import { assertCanRescheduleBooking } from "../../src/booking/reschedule-guard.ts";
+import {
+  assertCanRescheduleBooking,
+  assertCanRescheduleBookingForStaff,
+} from "../../src/booking/reschedule-guard.ts";
 import { BookingError } from "../../src/errors.ts";
 import type { BookingErrorCode } from "../../src/errors.ts";
 import { canTransition } from "../../src/lifecycle.ts";
@@ -39,11 +42,24 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
   for (const status of statuses) {
     for (const [boundary, now] of times) {
       it(`${status}, ${boundary}: status policy precedes the cutoff`, () => {
-        const run = () => assertCanRescheduleBooking({ booking: { status, startsAt }, now });
+        const value = { booking: { status, startsAt }, now };
+        const run = () => assertCanRescheduleBooking(value);
+        const allowStarted = () =>
+          assertCanRescheduleBookingForStaff(value, { allowStarted: true });
         if (status !== "confirmed") {
           expectFailure(run, "INVALID_TRANSITION", "invalid_reschedule_status", status);
-        } else if (boundary !== "before") {
+          expectFailure(allowStarted, "INVALID_TRANSITION", "invalid_reschedule_status", status);
+          return;
+        }
+        expect(allowStarted()).toEqual({ allowed: true });
+        if (boundary !== "before") {
           expectFailure(run, "INVALID_TRANSITION", "booking_started", startsAt);
+          expectFailure(
+            () => assertCanRescheduleBookingForStaff(value, { allowStarted: false }),
+            "INVALID_TRANSITION",
+            "booking_started",
+            startsAt,
+          );
         } else {
           expect(run()).toEqual({ allowed: true });
         }
@@ -54,7 +70,10 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
   it("permits rescheduling independently of same-status transitions and destination state", () => {
     expect(canTransition("confirmed", "confirmed")).toBe(false);
     expect(assertCanRescheduleBooking(input)).toEqual({ allowed: true });
-    expectTypeOf(assertCanRescheduleBooking).parameters.toEqualTypeOf<[BookingGuardInput]>();
+    expectTypeOf(assertCanRescheduleBooking).parameter(0).toEqualTypeOf<BookingGuardInput>();
+    expectTypeOf(assertCanRescheduleBookingForStaff)
+      .parameter(1)
+      .toEqualTypeOf<{ allowStarted?: boolean } | undefined>();
   });
 
   it.each([
@@ -132,6 +151,17 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
     );
   });
 
+  it.each([null, true, [], { allowStarted: "true" }, { allowStarted: 1 }, { allowStarted: null }])(
+    "rejects malformed trusted options %#",
+    (options) => {
+      expectFailure(
+        () => assertCanRescheduleBookingForStaff(input, options as { allowStarted?: boolean }),
+        "VALIDATION_FAILED",
+        "invalid_booking_guard",
+      );
+    },
+  );
+
   it("has no allowStarted override in runtime booking data", () => {
     const withExtraData = { ...input, now: startsAt, allowStarted: true };
     expectFailure(
@@ -151,4 +181,17 @@ describe("assertCanRescheduleBooking (US010, DEC015, PRD DEC002, EC013, ADR-0004
     expect(second).not.toBe(first);
     expect(frozen).toEqual(input);
   });
+});
+
+it("keeps the original unary reschedule guard usable as an array callback", () => {
+  expect([input, input].map(assertCanRescheduleBooking)).toEqual([
+    { allowed: true },
+    { allowed: true },
+  ]);
+  expect(() => [input].forEach(assertCanRescheduleBooking)).not.toThrow();
+  expectFailure(
+    () => [{ ...input, now: startsAt }].forEach(assertCanRescheduleBooking),
+    "INVALID_TRANSITION",
+    "booking_started",
+  );
 });

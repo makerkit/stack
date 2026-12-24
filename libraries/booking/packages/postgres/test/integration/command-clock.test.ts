@@ -348,41 +348,267 @@ describe("configuration and admission decisions after lock waits", () => {
     },
   );
 
-  it("rolls back a pending create when a lock wait consumes its approval window", async () => {
+  it("refuses a query-only historical award and rolls back a failed cursor restore", async () => {
+    await withInstall(async (pool, schema) => {
+      const clock = fakeClock("2099-01-02T11:00:00Z");
+      const { client, room, bookingTypeId, adapter } = await openRoom(
+        pool,
+        schema,
+        clock,
+        "2099-01-02",
+      );
+      await client.bookingTypes.update({ id: bookingTypeId, assignmentStrategy: "round-robin" });
+      const executor = fromPg(pool);
+      const queryOnly = postgresAdapter({ query: executor.query.bind(executor) }, { schema });
+      const caller = createBooking({ adapter: queryOnly, clock }).forTenant("tenant").staff();
+      const request = {
+        bookingTypeId,
+        resourceId: room.id,
+        startsAt: "2099-01-02T09:00:00Z",
+        idempotencyKey: "past",
+      };
+      const options = { placement: "manual", allowEnded: true } as const;
+      const unsupported = {
+        code: "VALIDATION_FAILED",
+        details: { reason: "unsupported_assignment_strategy" },
+      };
+      await expect(caller.availability.check(request, options)).rejects.toMatchObject(unsupported);
+      await expect(caller.bookings.create(request, options)).rejects.toMatchObject(unsupported);
+
+      // Simulate a database that suppresses just the write restoring the empty cursor.
+      const table = quoteIdent(schema);
+      await pool.query(`CREATE FUNCTION ${table}.skip_restore() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RETURN NULL; END $$;
+        CREATE TRIGGER skip_restore BEFORE UPDATE ON ${table}.booking_types
+        FOR EACH ROW WHEN (OLD.last_awarded_resource_id IS NOT NULL AND NEW.last_awarded_resource_id IS NULL)
+        EXECUTE FUNCTION ${table}.skip_restore()`);
+      await expect(client.staff().bookings.create(request, options)).rejects.toMatchObject({
+        code: "ADAPTER_ERROR",
+      });
+      expect((await client.bookings.list()).items).toEqual([]);
+      expect(
+        await adapter.read.idempotency.find({
+          tenantId: "tenant",
+          scope: "bookings.create",
+          key: "past",
+        }),
+      ).toBeNull();
+      expect((await pool.query(`SELECT id FROM ${table}.booking_events`)).rows).toEqual([]);
+      await pool.query(`DROP TRIGGER skip_restore ON ${table}.booking_types`);
+      const recorded = await client.staff().bookings.create(request, options);
+      expect(recorded.allocations[0]?.resourceId).toBe(room.id);
+    });
+  });
+
+  it("refuses manual writes without a rollback boundary when the clock is injected", async () => {
+    await withInstall(async (pool, schema) => {
+      const clock = fakeClock("2099-01-02T08:50:00Z");
+      const { bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
+      const executor = fromPg(pool);
+      const adapter = postgresAdapter({ query: executor.query.bind(executor) }, { schema, clock });
+      const client = createBooking({ adapter, clock }).forTenant("tenant");
+      const staff = client.staff();
+      const input = { bookingTypeId, startsAt: "2099-01-02T08:45:00Z" };
+      const refusal = { code: "VALIDATION_FAILED", details: { reason: "transaction_unsupported" } };
+      await expect(staff.bookings.create(input, { placement: "manual" })).rejects.toMatchObject(
+        refusal,
+      );
+      const original = await client.bookings.create({
+        bookingTypeId,
+        startsAt: "2099-01-02T10:00:00Z",
+      });
+      await expect(
+        staff.bookings.reschedule(
+          { id: original.id, startsAt: input.startsAt },
+          { placement: "manual" },
+        ),
+      ).rejects.toMatchObject(refusal);
+      expect((await client.bookings.list()).items).toEqual([original]);
+
+      // PostgreSQL samples its own clock under the lock, even on a query-only connection.
+      const databaseClock = postgresAdapter({ query: executor.query.bind(executor) }, { schema });
+      const live = createBooking({ adapter: databaseClock }).forTenant("tenant");
+      await expect(
+        live
+          .staff()
+          .bookings.create(
+            { bookingTypeId, startsAt: "2099-01-02T13:07:00Z" },
+            { placement: "manual" },
+          ),
+      ).resolves.toMatchObject({ status: "confirmed" });
+    });
+  });
+
+  it.each(["create", "reschedule"] as const)(
+    "rolls back manual %s if publication waits until the requested interval ends",
+    async (action) => {
+      await withInstall(async (pool, schema) => {
+        const clock = fakeClock("2099-01-02T08:59:59.999Z");
+        const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
+        const table = quoteIdent(schema);
+        const original =
+          action === "reschedule"
+            ? await client.bookings.create({ bookingTypeId, startsAt: "2099-01-02T10:00:00Z" })
+            : undefined;
+        if (!original) {
+          await pool.query(
+            `INSERT INTO ${table}.booking_event_heads (tenant_id,last_position) VALUES ('tenant',1)`,
+          );
+        }
+
+        // Only the duration override keeps this walk-in in progress at dispatch.
+        const input = { startsAt: "2099-01-02T08:15:00Z", idempotencyKey: "walk-in" };
+        const options = { placement: "manual", policy: { durationMinutes: 45 } } as const;
+        await expect(
+          whileLocked(
+            pool,
+            async (writer) => {
+              await writer.query(
+                `SELECT * FROM ${table}.booking_event_heads WHERE tenant_id='tenant' FOR UPDATE`,
+              );
+            },
+            () =>
+              original
+                ? client.staff().bookings.reschedule({ id: original.id, ...input }, options)
+                : client.staff().bookings.create({ bookingTypeId, ...input }, options),
+            () => clock.set("2099-01-02T09:00:00Z"),
+          ),
+        ).rejects.toMatchObject({
+          code: "MIN_NOTICE_VIOLATION",
+          details: { reason: "min_notice" },
+        });
+        expect((await client.bookings.list()).items).toEqual(original ? [original] : []);
+        const counts = await pool.query(
+          `SELECT (SELECT count(*)::int FROM ${table}.allocations) AS allocations,
+                  (SELECT count(*)::int FROM ${table}.booking_events) AS events,
+                  (SELECT count(*)::int FROM ${table}.booking_events_pending) AS pending,
+                  (SELECT count(*)::int FROM ${table}.idempotency_keys) AS claims`,
+        );
+        const retained = original ? 1 : 0;
+        expect(counts.rows).toEqual([
+          { allocations: retained, events: retained, pending: 0, claims: 0 },
+        ]);
+      });
+    },
+  );
+
+  it("allows publication after the end only with explicit permission and keeps historical quotas", async () => {
     await withInstall(async (pool, schema) => {
       const clock = fakeClock("2099-01-02T08:59:59.999Z");
       const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
-      await client.bookingTypes.update({ id: bookingTypeId, requiresConfirmation: true });
-      const startsAt = "2099-01-02T09:00:00Z";
+      await client.bookingTypes.update({ id: bookingTypeId, bookingLimits: { perDay: 1 } });
       const table = quoteIdent(schema);
-      await expect(
-        whileLocked(
-          pool,
-          async (writer) => {
-            await writer.query(
-              `SELECT id FROM ${table}.booking_types
-          WHERE tenant_id = 'tenant' AND id = $1 FOR UPDATE`,
-              [bookingTypeId],
-            );
-          },
-          () => client.bookings.create({ bookingTypeId, startsAt, idempotencyKey: "waited" }),
-          () => clock.set("2099-01-02T09:00:00.001Z"),
-        ),
-      ).rejects.toMatchObject({
-        code: "INVALID_TRANSITION",
-        details: { reason: "approval_expired" },
-      });
-      expect((await client.bookings.list()).items).toEqual([]);
-      const counts = await pool.query(
-        `SELECT (SELECT count(*)::int FROM ${table}.booking_events) AS events,
-                (SELECT count(*)::int FROM ${table}.idempotency_keys) AS claims`,
+      const staff = client.staff();
+      const options = { placement: "manual", allowEnded: true } as const;
+      const request = { bookingTypeId, startsAt: "2099-01-02T08:30:00Z", idempotencyKey: "past" };
+      const recorded = await whileLocked(
+        pool,
+        async (writer) => {
+          await writer.query(
+            `SELECT id FROM ${table}.booking_types WHERE tenant_id = 'tenant' AND id = $1 FOR UPDATE`,
+            [bookingTypeId],
+          );
+        },
+        () => staff.bookings.create(request, options),
+        () => clock.set("2099-01-02T09:00:00Z"),
       );
-      expect(counts.rows).toEqual([{ events: 0, claims: 0 }]);
+      expect(recorded).toMatchObject({ status: "confirmed", endsAt: "2099-01-02T09:00:00.000Z" });
+      expect(await staff.bookings.create(request, options)).toEqual(recorded);
+      const earlier = { bookingTypeId, startsAt: "2099-01-02T07:00:00Z" };
+      await expect(staff.bookings.create(earlier, options)).rejects.toMatchObject({
+        details: { reason: "booking_limit_reached" },
+      });
+      const corrected = await staff.bookings.reschedule(
+        { id: recorded.id, startsAt: earlier.startsAt },
+        { ...options, allowStarted: true, expectedVersion: recorded.version },
+      );
+      expect(corrected).toMatchObject({
+        id: recorded.id,
+        version: 2,
+        endsAt: "2099-01-02T07:30:00.000Z",
+      });
     });
   });
+
+  it.each([false, true])(
+    "rolls back a pending create when a lock wait consumes its approval window (allowEnded=%s)",
+    async (allowEnded) => {
+      await withInstall(async (pool, schema) => {
+        const clock = fakeClock("2099-01-02T08:59:59.999Z");
+        const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
+        await client.bookingTypes.update({ id: bookingTypeId, requiresConfirmation: true });
+        const startsAt = "2099-01-02T09:00:00Z";
+        const table = quoteIdent(schema);
+        await expect(
+          whileLocked(
+            pool,
+            async (writer) => {
+              await writer.query(
+                `SELECT id FROM ${table}.booking_types
+          WHERE tenant_id = 'tenant' AND id = $1 FOR UPDATE`,
+                [bookingTypeId],
+              );
+            },
+            () => {
+              const input = { bookingTypeId, startsAt, idempotencyKey: "waited" };
+              return allowEnded
+                ? client.staff().bookings.create(input, { placement: "manual", allowEnded })
+                : client.bookings.create(input);
+            },
+            () => clock.set("2099-01-02T09:00:00.001Z"),
+          ),
+        ).rejects.toMatchObject({
+          code: "INVALID_TRANSITION",
+          details: { reason: "approval_expired" },
+        });
+        expect((await client.bookings.list()).items).toEqual([]);
+        const counts = await pool.query(
+          `SELECT (SELECT count(*)::int FROM ${table}.booking_events) AS events,
+                (SELECT count(*)::int FROM ${table}.idempotency_keys) AS claims`,
+        );
+        expect(counts.rows).toEqual([{ events: 0, claims: 0 }]);
+      });
+    },
+  );
 });
 
 describe("an injected clock decides storage time on PostgreSQL 14/16/18", () => {
+  it("keeps a walk-in's identity and history through staff reschedule and cancellation", async () => {
+    await withInstall(async (pool, schema) => {
+      const clock = fakeClock("2099-01-02T08:50:00Z");
+      const { client, bookingTypeId } = await openRoom(pool, schema, clock, "2099-01-02");
+      const walkIn = await client
+        .staff()
+        .bookings.create(
+          { bookingTypeId, startsAt: "2099-01-02T08:15:00Z" },
+          { placement: "manual", policy: { durationMinutes: 45 } },
+        );
+      expect(walkIn).toMatchObject({ status: "confirmed", endsAt: "2099-01-02T09:00:00.000Z" });
+
+      const id = walkIn.id;
+      const move = { id, startsAt: "2099-01-02T10:00:00.000Z" };
+      const started = { code: "INVALID_TRANSITION", details: { reason: "booking_started" } };
+      await expect(client.bookings.reschedule(move)).rejects.toMatchObject(started);
+      const moved = await client.staff().bookings.reschedule(move, {
+        allowStarted: true,
+        expectedVersion: walkIn.version,
+      });
+      expect(moved).toMatchObject({ id, startsAt: move.startsAt, version: 2 });
+
+      clock.set(move.startsAt);
+      await expect(client.bookings.cancel({ id })).rejects.toMatchObject(started);
+      const cancelled = await client
+        .staff()
+        .bookings.cancel({ id }, { allowStarted: true, expectedVersion: moved.version });
+      expect(cancelled).toMatchObject({ id, status: "cancelled", version: 3 });
+      expect((await client.bookings.history({ id })).events.map(({ type }) => type)).toEqual([
+        "created",
+        "rescheduled",
+        "cancelled",
+      ]);
+    });
+  });
+
   it("accepts and replays an idempotency key while the fake clock is behind the database", async () => {
     await withInstall(async (pool, schema) => {
       const clock = fakeClock("2026-11-16T08:00:00.000Z");

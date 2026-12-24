@@ -70,6 +70,7 @@ describe("US008 public Drizzle factory", () => {
     expect(adapter.capabilities).toEqual({
       joinTransaction: true,
       roundRobin: true,
+      historicalRoundRobin: true,
       bookingTransfers: true,
       capacity: true,
       holds: true,

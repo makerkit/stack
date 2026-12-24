@@ -17,7 +17,7 @@ afterEach(() => {
 
 it("keeps every README TypeScript example in this compiled test", () => {
   const examples = [...readme.matchAll(/```ts\n([\s\S]*?)\n```/g)];
-  expect(examples).toHaveLength(11);
+  expect(examples).toHaveLength(13);
 
   for (const example of examples) {
     const snippet = example[1]!;
@@ -105,6 +105,63 @@ it("runs every README example against memory with aligned service and adapter cl
     bookingTypeId: bookingType.id,
     range: { from: nextMonday.toISOString(), to: followingDay.toISOString() },
   });
+
+  const staff = tenant.staff();
+  const evening = {
+    policy: {
+      durationMinutes: 45,
+      schedule: {
+        timeZone: "UTC",
+        rules: [],
+        overrides: [{ date: visitDate, intervals: [{ start: "18:00", end: "20:00" }] }],
+      },
+    },
+  };
+  const { slots: eveningSlots } = await staff.availability.list(
+    { bookingTypeId: bookingType.id, dates: { from: visitDate, to: visitDate, timeZone: "UTC" } },
+    evening,
+  );
+  const selected = eveningSlots[0];
+  if (!selected) throw new Error("No evening slots available");
+  const consultation = { bookingTypeId: bookingType.id, startsAt: selected.startsAt };
+  const check = await staff.availability.check(consultation, evening);
+  if (!check.available) throw new Error("Refresh the evening slots");
+  const eveningVisit = await staff.bookings.create(
+    { ...consultation, idempotencyKey: "evening-visit-17" },
+    evening,
+  );
+
+  expect(eveningVisit.startsAt).toBe(visitDate + "T18:00:00.000Z");
+  expect(eveningVisit.endsAt).toBe(visitDate + "T18:45:00.000Z");
+  expect(
+    (
+      await tenant.availability.list({
+        bookingTypeId: bookingType.id,
+        dates: { from: visitDate, to: visitDate, timeZone: "UTC" },
+      })
+    ).slots,
+  ).toEqual(slots);
+
+  const reception = tenant.staff();
+  const yesterday = addUtcDays(exampleNow, -1);
+  const arrival = { bookingTypeId: bookingType.id, startsAt: yesterday.toISOString() };
+  const historical = { placement: "manual", allowEnded: true } as const;
+  // Preview only on the first attempt. Retry the write directly if its response is lost.
+  const { available } = await reception.availability.check(arrival, historical);
+  if (!available) throw new Error("Check the recorded time");
+  const recorded = await reception.bookings.create(
+    { ...arrival, idempotencyKey: "walk-in-18" },
+    historical,
+  );
+
+  const actualStart = new Date(yesterday.getTime() - 15 * 60_000).toISOString();
+  const corrected = await reception.bookings.reschedule(
+    { id: recorded.id, startsAt: actualStart, idempotencyKey: "correct-18" },
+    { ...historical, allowStarted: true, expectedVersion: recorded.version },
+  );
+
+  expect(corrected).toMatchObject({ id: recorded.id, startsAt: actualStart, version: 2 });
+  expect(corrected.createdAt).toBe(exampleNow.toISOString());
 
   const request = {
     bookingTypeId: bookingType.id,
@@ -225,7 +282,8 @@ it("runs every README example against memory with aligned service and adapter cl
   expect(moved.id).toBe(created.id);
   expect(cancelled.status).toBe("cancelled");
   expect(replayed).toEqual(cancelled);
-  expect(page.items).toEqual([cancelled]);
+  expect(page.items).toHaveLength(3);
+  expect(page.items).toEqual(expect.arrayContaining([cancelled, eveningVisit, corrected]));
   expect(history.events.map((event) => event.type).sort()).toEqual([
     "cancelled",
     "created",

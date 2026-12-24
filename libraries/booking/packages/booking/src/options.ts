@@ -1,3 +1,5 @@
+import type { Schedule } from "@makerkit/booking-core";
+
 /**
  * Options for joining a caller-owned transaction when the adapter supports it.
  * Non-joining adapters reject runtime handles with `transaction_unsupported`.
@@ -15,4 +17,35 @@ export interface OperationOptions<in out Tx = never> {
  */
 export interface MutationOptions<in out Tx = never> extends OperationOptions<Tx> {
   expectedVersion?: number;
+}
+
+/** Complete replacement hours. Omitted overrides clear the stored exceptions for this call. */
+export type ScheduleInput = Pick<Schedule, "timeZone" | "rules"> & {
+  overrides?: Schedule["overrides"];
+};
+
+/** Host-supplied rules for one evaluation. A schedule map must cover every candidate resource ID. */
+export type SchedulingPolicy = {
+  /** Replaces the type's duration or the booked duration on a move. Limited to 366 days. */
+  durationMinutes?: number;
+} & (
+  | { schedule?: ScheduleInput; schedules?: never }
+  | { schedule?: never; schedules: Record<string, ScheduleInput> }
+);
+
+/** Trusted options for one specific start. Manual placement skips hours, grid, notice and window. */
+export type PlacementOptions<Tx = never> = OperationOptions<Tx> &
+  (
+    | { placement?: "scheduled"; allowEnded?: never; policy?: SchedulingPolicy }
+    | {
+        placement: "manual";
+        /** Permit a visit that has already ended. A move also requires allowStarted: true. */
+        allowEnded?: boolean;
+        policy?: { durationMinutes?: number; schedule?: never; schedules?: never };
+      }
+  );
+
+/** Trusted permission to skip the original start cutoff. Status eligibility still applies. */
+export interface StartedBookingOptions {
+  allowStarted?: boolean;
 }

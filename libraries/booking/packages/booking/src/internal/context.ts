@@ -16,6 +16,7 @@ import type { IdPrefix } from "./ids.ts";
 /** Validated configuration shared by tenant clients, without reading the clock or adapter. */
 export interface ServiceContext<Tx, S extends MetadataSchemas> {
   readonly adapter: BookingAdapter<Tx>;
+  readonly staffScheduling?: true;
   readonly transactionBound?: true;
   readonly boundOptions?: OperationOptions<Tx>;
   readonly hooks: BookingHooks | undefined;

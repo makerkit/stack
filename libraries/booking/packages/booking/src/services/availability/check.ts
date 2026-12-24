@@ -1,3 +1,4 @@
+import { applySchedulingPolicy, readSchedulingOptions } from "../../internal/scheduling-policy.ts";
 import { bookingLimitReached } from "../../internal/booking-limits.ts";
 import { approvalWindowClosed, assertApprovalsSupported } from "../../internal/approvals.ts";
 import { parseInstant } from "@makerkit/booking-core";
@@ -5,6 +6,7 @@ import { createOperationContext } from "../../internal/context.ts";
 import type { ServiceContext } from "../../internal/context.ts";
 import { validateOperationOptions } from "../../internal/operation-options.ts";
 import {
+  isHistoricalRoundRobin,
   readSlotBlockedRanges,
   resolveSlotContext,
   validateSlotRequest,
@@ -18,9 +20,10 @@ import { validateBookingDuration } from "../booking-types/create-read.ts";
 export function createAvailabilityCheck<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): AvailabilityNamespace<Tx>["check"] {
+): AvailabilityNamespace<Tx, true>["check"] {
   return async (input, options) => {
     input = snapshotInput(input);
+    const scheduling = readSchedulingOptions(context, options, "check");
     options = validateOperationOptions(context, options);
     const startsAt = parseField(input.startsAt, ["startsAt"], parseInstant);
     if (input.durationMinutes !== undefined) {
@@ -28,7 +31,10 @@ export function createAvailabilityCheck<Tx>(
     }
 
     const operation = createOperationContext(context, tenantId);
-    const slotContext = await resolveSlotContext(context, tenantId, input, options);
+    const slotContext = applySchedulingPolicy(
+      await resolveSlotContext(context, tenantId, input, options),
+      scheduling,
+    );
     if (slotContext.bookingType.requiresConfirmation) assertApprovalsSupported(context);
     validateBookingDuration(slotContext.bookingType.durationMinutes);
     if (
@@ -42,6 +48,7 @@ export function createAvailabilityCheck<Tx>(
       return { available: false, reason: "MIN_NOTICE_VIOLATION" };
     }
 
+    isHistoricalRoundRobin(context, slotContext, input.resourceId, startsAt, operation.nowMs);
     const blocked = await readSlotBlockedRanges(
       context,
       tenantId,

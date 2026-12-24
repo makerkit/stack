@@ -1,3 +1,4 @@
+import { readSchedulingOptions } from "../../internal/scheduling-policy.ts";
 import { afterBooking } from "../../internal/booking-hooks.ts";
 import { BookingError, expandRecurrence, parseTimeZone, toEpochMs } from "@makerkit/booking-core";
 import type { Booking, JsonObject } from "@makerkit/booking-core";
@@ -101,6 +102,7 @@ export function createBookingRecurring<Tx, MIn extends JsonObject, MOut extends 
 ): BookingsNamespace<Tx, MIn, MOut>["createRecurring"] {
   return async (input, options) => {
     input = snapshotInput(input);
+    readSchedulingOptions(context, options, "createRecurring");
     const scope = validateOperationOptions(context, options);
     if (scope !== undefined || context.transactionBound) {
       throw validationError("recurring_transaction_unsupported", undefined, [

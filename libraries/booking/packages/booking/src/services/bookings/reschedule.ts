@@ -1,3 +1,4 @@
+import { readSchedulingOptions, schedulingIdentity } from "../../internal/scheduling-policy.ts";
 import { executeBookingMutation } from "../../internal/booking-mutation.ts";
 import { afterBooking, assertAfterHookScope, beforeBooking } from "../../internal/booking-hooks.ts";
 import { bookingLimitReached, commandLimitPeriods } from "../../internal/booking-limits.ts";
@@ -13,7 +14,11 @@ import {
   replayIdempotency,
   recheckIdempotency,
 } from "../../internal/idempotency.ts";
-import { readMovableBooking, resolveRescheduleContext } from "../../internal/reschedule-context.ts";
+import {
+  assertSeriesScheduling,
+  readMovableBooking,
+  resolveRescheduleContext,
+} from "../../internal/reschedule-context.ts";
 import { validateOperationOptions } from "../../internal/operation-options.ts";
 import {
   bookingAdmission,
@@ -31,14 +36,15 @@ import type { MetadataSchemas } from "../../metadata.ts";
 import type { BookingsNamespace } from "../../namespaces/bookings.ts";
 import type { OperationOptions } from "../../options.ts";
 
-/** Creates stable-ID rescheduling that keeps the booked duration, applies every other current destination rule, and replays before eligibility checks. */
+/** Creates stable-ID rescheduling that applies the destination policy and replays before eligibility checks. */
 export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends JsonObject>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
-): BookingsNamespace<Tx, MIn, MOut>["reschedule"] {
+): BookingsNamespace<Tx, MIn, MOut, true>["reschedule"] {
   return async (input, options) => {
     input = snapshotInput(input);
     const mutationOptions = options === undefined ? undefined : snapshotInput(options, ["options"]);
+    const scheduling = readSchedulingOptions(context, mutationOptions, "reschedule");
     const operationOptions = validateOperationOptions(context, mutationOptions);
     const expectedVersion = mutationOptions?.expectedVersion;
     if (
@@ -61,11 +67,14 @@ export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends
       operation,
       "bookings.reschedule",
       input.idempotencyKey,
-      { id: input.id, startsAt, ...destination },
+      { id: input.id, startsAt, ...destination, ...schedulingIdentity(scheduling) },
       expectedVersion,
     );
     const replay = await replayIdempotency(context, tenantId, idempotency, operationOptions);
-    if (replay !== null) return replay as Booking<MOut>;
+    if (replay !== null) {
+      assertSeriesScheduling(replay, scheduling);
+      return replay as Booking<MOut>;
+    }
 
     try {
       assertAfterHookScope(context, "booking.rescheduled", operationOptions);
@@ -80,8 +89,15 @@ export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         },
         operationOptions,
+        scheduling,
       );
-      const booking = await readMovableBooking(context, operation, input.id, operationOptions);
+      const booking = await readMovableBooking(
+        context,
+        operation,
+        input.id,
+        operationOptions,
+        scheduling,
+      );
       if (expectedVersion !== undefined && expectedVersion !== booking.version) {
         throw new BookingError("VERSION_CONFLICT", "Booking changed concurrently");
       }
@@ -94,6 +110,7 @@ export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends
             tenantId,
             booking,
             operationOptions,
+            scheduling,
             destinationBookingTypeId,
           ),
         async (slotContext) => {
@@ -105,7 +122,13 @@ export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends
             startsAt,
             operationOptions,
           );
-          const command = buildRescheduleCommand(operation, booking, slotContext, slot);
+          const command = buildRescheduleCommand(
+            operation,
+            booking,
+            slotContext,
+            slot,
+            scheduling.allowStarted,
+          );
           command.expectedVersion = expectedVersion ?? booking.version;
           command.idempotency = idempotency;
 
@@ -116,13 +139,15 @@ export function createBookingReschedule<Tx, MIn extends JsonObject, MOut extends
       if (!replayed) await afterBooking(context, "booking.rescheduled", tenantId, persisted);
       return persisted as Booking<MOut>;
     } catch (error) {
-      return (await recheckIdempotency(
+      const winner = await recheckIdempotency(
         context,
         tenantId,
         idempotency,
         error,
         operationOptions,
-      )) as Booking<MOut>;
+      );
+      assertSeriesScheduling(winner, scheduling);
+      return winner as Booking<MOut>;
     }
   };
 }
@@ -176,6 +201,7 @@ function buildRescheduleCommand(
   booking: Booking,
   context: SlotContext,
   { startsAt, endsAt, resourceIds }: Slot,
+  allowStarted = false,
 ): Extract<BookingCommand, { type: "booking.reschedule" }> {
   const { bookingType, seats } = context;
   const transfer =
@@ -186,7 +212,7 @@ function buildRescheduleCommand(
     type: "booking.reschedule",
     admission: bookingAdmission(context, resourceIds, startsAt),
     ...commandLimitPeriods(bookingType, { startsAt, endsAt }),
-    originalStartsAt: booking.startsAt,
+    ...(allowStarted ? {} : { originalStartsAt: booking.startsAt }),
     ...(transfer === undefined ? {} : { transfer }),
     tenantId: operation.tenantId,
     bookingId: booking.id,

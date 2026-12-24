@@ -78,6 +78,20 @@ describe("US015 built package root (ADR-0004/0005/0006; I5/I6/S1)", () => {
       code: "OUTSIDE_AVAILABILITY",
       details: { reason: "off_grid", value: "2026-06-01T09:07:00.000Z" },
     });
+    expect(
+      core.validateBookingRequestForStaff(
+        { ...request, startsAt: "2026-06-01T09:07Z" },
+        { placement: "manual" },
+      ),
+    ).toEqual({
+      valid: true,
+      slot: {
+        ...firstSlot,
+        startsAt: "2026-06-01T09:07:00.000Z",
+        endsAt: "2026-06-01T09:37:00.000Z",
+      },
+    });
+    expectTypeOf<GenerateSlotsOptions>().not.toHaveProperty("placement");
     if (!rejected.valid) {
       expectTypeOf(rejected.code).toEqualTypeOf<SlotRejectionCode>();
       expectTypeOf(rejected.details.reason).toEqualTypeOf<SlotRejectionReason>();
@@ -110,14 +124,14 @@ describe("US015 built package root (ADR-0004/0005/0006; I5/I6/S1)", () => {
     expectTypeOf(core.groupSlotsByDay).returns.toEqualTypeOf<GroupSlotsByDayResult>();
   });
 
-  it("publishes both lifecycle guards with their shared input and cancellation option", () => {
+  it("publishes both lifecycle guards with their shared input and trusted cutoff option", () => {
     const guard: BookingGuardInput = {
       booking: { status: "confirmed", startsAt: firstSlot.startsAt },
-      now: context.now,
+      now: firstSlot.startsAt,
     };
-    const options: CancelBookingGuardOptions = { allowStarted: false };
+    const options: CancelBookingGuardOptions = { allowStarted: true };
     expect(core.assertCanCancelBooking(guard, options)).toEqual({ allowed: true });
-    expect(core.assertCanRescheduleBooking(guard)).toEqual({ allowed: true });
+    expect(core.assertCanRescheduleBookingForStaff(guard, options)).toEqual({ allowed: true });
     expectTypeOf(core.assertCanCancelBooking).returns.toEqualTypeOf<{ allowed: true }>();
     expectTypeOf(core.assertCanRescheduleBooking).returns.toEqualTypeOf<{ allowed: true }>();
   });

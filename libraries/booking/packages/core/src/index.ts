@@ -27,7 +27,10 @@ export type {
   GenerateSlotsOptions,
   GenerateSlotsResult,
 } from "./slots/contracts.ts";
-export { validateBookingRequest } from "./slots/validate-booking-request.ts";
+export {
+  validateBookingRequest,
+  validateBookingRequestForStaff,
+} from "./slots/validate-booking-request.ts";
 export type {
   ValidateBookingRequestInput,
   SlotRejectionCode,
@@ -37,7 +40,10 @@ export type {
 export { assertCanCancelBooking } from "./booking/cancel-guard.ts";
 export type { CancelBookingGuardOptions } from "./booking/cancel-guard.ts";
 export type { BookingGuardInput } from "./booking/guard-contracts.ts";
-export { assertCanRescheduleBooking } from "./booking/reschedule-guard.ts";
+export {
+  assertCanRescheduleBooking,
+  assertCanRescheduleBookingForStaff,
+} from "./booking/reschedule-guard.ts";
 export { toLocalParts } from "./presentation/to-local-parts.ts";
 export type { ToLocalPartsInput, LocalParts } from "./presentation/to-local-parts.ts";
 export { groupSlotsByDay } from "./presentation/group-slots-by-day.ts";
