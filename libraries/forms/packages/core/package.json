@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/forms-core",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "Framework independent definition evaluation and validation",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/core#readme",
   "license": "MIT",

@@ -94,37 +94,62 @@ export function pack(packageDir, destination, manifest) {
   return tarball;
 }
 
-export function packRelease(destination) {
-  const paths = findPublishedManifests("libraries");
-  const packages = new Map(
-    paths.map((path) => {
-      const manifest = readJson(path);
-      return [manifest.name, { manifest, dir: dirname(path) }];
-    }),
-  );
-  const manifests = [...packages.values()].map(({ manifest }) => manifest);
-  const version = manifests[0]?.version;
-  if (
-    !/^\d+\.\d+\.\d+$/.test(version) ||
-    (process.env.STACK_VERSION !== undefined && process.env.STACK_VERSION !== version)
-  ) {
-    throw new Error("Expected a stable version matching the Stack manifests");
-  }
+// Validate the whole graph before filtering. Dependencies outside the selection
+// must resolve from npm during the clean install, never from stale local archives.
+export function releasePlan(manifests, fixed, selection) {
   const order = releaseOrder(manifests);
-  for (const manifest of manifests) {
-    if (manifest.version !== version) throw new Error("Mismatched version for " + manifest.name);
-    if (!manifest.name.startsWith("@makerkit/"))
-      throw new Error("Unexpected package " + manifest.name);
+  const versions = new Map();
+  for (const { name, version } of manifests) {
+    if (!name.startsWith("@makerkit/") || versions.has(name))
+      throw new Error("Unexpected package " + name);
+    if (
+      typeof version !== "string" ||
+      !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)
+    ) {
+      throw new Error("Expected a stable version for " + name);
+    }
+    versions.set(name, version);
   }
+  for (const group of fixed) {
+    const version = versions.get(group[0]);
+    if (!version || group.some((name) => versions.get(name) !== version)) {
+      throw new Error("Missing or mismatched fixed group member in " + group.join(", "));
+    }
+  }
+  if (selection === undefined) return order;
+  const selected = new Set();
+  for (const spec of selection.trim().split(/\s+/)) {
+    const at = spec.lastIndexOf("@");
+    const name = spec.slice(0, at);
+    const version = spec.slice(at + 1);
+    if (at <= 0 || versions.get(name) !== version) {
+      throw new Error(
+        "Expected an exact @makerkit/package@version from this checkout, received " + spec,
+      );
+    }
+    const family = fixed.find((group) => group.includes(name));
+    for (const member of family ?? [name]) selected.add(member);
+  }
+  return order.filter((name) => selected.has(name));
+}
+
+export function packRelease(destination, selection) {
+  const paths = findPublishedManifests("libraries");
+  const manifests = paths.map(readJson);
+  const packages = new Map(
+    manifests.map((manifest, index) => [manifest.name, { manifest, dir: dirname(paths[index]) }]),
+  );
+  const { fixed } = readJson(".changeset/config.json");
+  const order = releasePlan(manifests, fixed, selection);
   mkdirSync(destination, { recursive: true });
   return order.map((name) => {
     const { manifest, dir } = packages.get(name);
-    return { name, version, tarball: pack(dir, destination, manifest) };
+    return { name, version: manifest.version, tarball: pack(dir, destination, manifest) };
   });
 }
 
 if (import.meta.main) {
   const destination = process.argv[2] ?? join("dist", "release");
-  const archives = packRelease(destination);
+  const archives = packRelease(destination, process.env.STACK_RELEASE);
   console.log("Packed " + archives.length + " libraries into " + destination);
 }

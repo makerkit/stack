@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/forms-drizzle",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "Drizzle transaction integration",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/drizzle#readme",
   "license": "MIT",
@@ -32,7 +32,7 @@
   "dependencies": {
     "@makerkit/forms": "workspace:^",
     "@makerkit/forms-postgres": "workspace:^",
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@types/pg": "catalog:",

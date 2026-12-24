@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/booking-testing",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "Adapter conformance suite and PostgreSQL integration helpers for @makerkit/booking",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/booking/packages/testing#readme",
   "license": "MIT",

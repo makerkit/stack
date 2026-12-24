@@ -10,7 +10,7 @@
     "check": "vp check && node tools/package-policy.mjs && node tools/ci-coverage.mjs && node tools/conventions.mjs",
     "check:snippets": "node tools/check-readme-snippets.mjs",
     "check:pack": "node tools/check-pack.mjs",
-    "test:tools": "node --test tools/test/check-readme-snippets.test.mjs tools/test/ci-coverage.test.mjs tools/test/workflow-yaml.test.mjs tools/test/distribution.test.mjs",
+    "test:tools": "node --test tools/test/check-readme-snippets.test.mjs tools/test/ci-coverage.test.mjs tools/test/workflow-yaml.test.mjs tools/test/distribution.test.mjs tools/test/release-versions.test.mjs",
     "test": "vp run -r test:unit",
     "ready": "pnpm build && pnpm check && pnpm check:snippets && pnpm check-deps && pnpm test && pnpm test:tools && pnpm api-report --check && pnpm check:pack",
     "api-report": "node tools/library-checks.mjs api-report",

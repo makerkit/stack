@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/conversations",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "Tenant-scoped threaded conversations",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/conversations#readme",
   "license": "MIT",
@@ -40,7 +40,7 @@
     "api-report": "node ../../tools/standalone-api-report.mjs"
   },
   "dependencies": {
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

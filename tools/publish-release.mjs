@@ -11,7 +11,7 @@ const registry = [
   "--@makerkit:registry=https://registry.npmjs.org/",
 ];
 
-export function releaseOptions(args, version) {
+export function releaseOptions(args, selection) {
   const { values } = parseArgs({
     args,
     options: {
@@ -22,8 +22,9 @@ export function releaseOptions(args, version) {
   });
   if (values.stage && values.publish) throw new Error("Choose either --stage or --publish");
   const dryRun = values["dry-run"] || (!values.stage && !values.publish);
-  if (!dryRun && !version) throw new Error("Set STACK_VERSION to the reviewed release version");
-  return { stage: Boolean(values.stage), dryRun };
+  if (!dryRun && !selection?.trim())
+    throw new Error("Set STACK_RELEASE to the reviewed @makerkit/package@version list");
+  return { stage: Boolean(values.stage), dryRun, selection };
 }
 
 function npm(args, capture = false) {
@@ -92,9 +93,10 @@ export function release(archives, { stage, dryRun }, run = npm) {
 }
 
 if (import.meta.main) {
-  const options = releaseOptions(process.argv.slice(2), process.env.STACK_VERSION);
+  const options = releaseOptions(process.argv.slice(2), process.env.STACK_RELEASE);
   await import("./package-policy.mjs");
-  const archives = packRelease("dist/release");
+  const archives = packRelease("dist/release", options.selection);
+  console.log("Release order", archives.map(({ name, version }) => `${name}@${version}`).join(" "));
   if (!options.dryRun) checkNpmConsumer(archives);
   release(archives, options);
 }

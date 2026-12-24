@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/shared-inbox",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "Shared team inbox on top of Conversations",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/shared-inbox#readme",
   "license": "MIT",
@@ -40,8 +40,8 @@
     "api-report": "node ../../tools/standalone-api-report.mjs"
   },
   "dependencies": {
-    "@makerkit/conversations": "workspace:*",
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/conversations": "workspace:^",
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

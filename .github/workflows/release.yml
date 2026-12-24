@@ -2,8 +2,8 @@ name: Release Stack
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Stable version in all Stack manifests (no v prefix)
+      packages:
+        description: "Space-separated @makerkit/package@version entries. Booking and Forms each expand to their whole family."
         required: true
         type: string
 
@@ -22,8 +22,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      STACK_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,4 +35,6 @@ jobs:
       - run: pnpm ready
       - run: npm install --global npm@11.20.0
       - name: Publish to npm with trusted publishing
+        env:
+          STACK_RELEASE: ${{ inputs.packages }}
         run: node tools/publish-release.mjs --publish

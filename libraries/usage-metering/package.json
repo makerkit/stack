@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/usage-metering",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "Idempotent event ledger and exact usage totals",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/usage-metering#readme",
   "license": "MIT",
@@ -41,7 +41,7 @@
     "api-report": "node ../../tools/standalone-api-report.mjs"
   },
   "dependencies": {
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

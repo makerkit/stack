@@ -28,8 +28,9 @@ For a PostgreSQL application using node-postgres, add the database adapter, the
 npm install @makerkit/booking-postgres @makerkit/stack-kit pg
 ```
 
-All 27 packages ship as ES modules under `@makerkit` and share one version. Keep
-direct Stack dependencies on the same release. See the [installation guide](https://makerkit.dev/docs/stack/getting-started/installation)
+Stack packages ship as ES modules under `@makerkit`. Upgrade each library independently.
+Keep Booking packages on the same Booking version and Forms packages on the same Forms
+version. The two families can use different versions. See the [installation guide](https://makerkit.dev/docs/stack/getting-started/installation)
 for pnpm commands and a local project that runs the guides.
 
 ## Try an example

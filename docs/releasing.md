@@ -1,77 +1,107 @@
 # Release Stack
 
-All library packages in the [Changesets group](../.changeset/config.json) share one version. The workspace root, examples and maintenance tools stay private. Customers install the MIT libraries from public npm.
+Booking and Forms each have a [fixed release group](../.changeset/config.json).
+The six Booking packages move together. The eight Forms packages move together.
+Every other public package has its own version. The workspace root, examples and
+maintenance tools stay private.
 
-## Check a release locally
+## Prepare versions
 
-Use the Node version in `.node-version`, the pinned pnpm version and npm 11.20.0. From a clean checkout, run the following commands.
+1. Review pending changesets with `pnpm exec changeset status --verbose` on the feature branch.
+2. On the release branch, run `pnpm exec changeset version` and `pnpm install`. Review the
+   manifest changes, lockfile and changelogs. If the repository enables
+   `STACK_CHANGESETS_REQUIRED`, add an empty changeset with `pnpm exec changeset --empty`
+   on the version-only branch.
+3. List the packages whose versions changed as space-separated `@makerkit/package@version`
+   entries. One member selects its entire fixed group. Include any newly versioned
+   dependencies. The publisher orders the selection by dependency and checks each
+   version against the checkout.
+
+Stack runtime and peer dependencies use `workspace:^`. A compatible dependency update
+alone leaves the consumer's version unchanged. When a new release falls outside that
+range, Changesets also versions the affected dependents. If code starts using a newly
+added API, include a changeset for that consumer. When packed, its dependency range
+starts at the workspace version it was built against.
+
+## Verify the selection
+
+Use the Node version in `.node-version`, the pinned pnpm version and npm 11.20.0.
+From a clean checkout of the reviewed commit, run the following commands.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm ready
 pnpm test:consumer
 pnpm --filter @makerkit/entitlements run test:consumer
-node tools/publish-release.mjs
 ```
 
-The pack checks reject unresolved workspace and catalog dependency specifiers and install the candidate archives in a fresh npm project without workspace overrides. The live publisher repeats this check against the exact archives it will upload.
-
-The last command packs the current build into `dist/release` and runs an offline npm dry run for every package in dependency order. To build just the archives, use `pnpm build && pnpm release:pack`. Use [the installation guide](https://makerkit.dev/docs/stack/getting-started/installation#run-from-a-stack-checkout) to try the archives in a fresh app.
-
-## First publication
-
-The initial release commit already sets all public package versions to `1.0.0`
-and incorporates the preview changesets in the [changelog](../CHANGELOG.md).
-Skip `changeset version` for this release.
-
-Use a reviewed checkout of `makerkit/stack`. Verify the license, repository URL,
-package inventory, and npm scope permissions. Wait for CI, including the database
-tests. Run the local checks above and preview the upload from the same revision.
+The 1.1.0 release already includes its version changes. Skip the version step for this
+release. Preview its three archives with the following commands.
 
 ```sh
-STACK_VERSION=1.0.0 node tools/publish-release.mjs --stage --dry-run
+export STACK_RELEASE='@makerkit/stack-kit@1.1.0 @makerkit/change-history@1.1.0 @makerkit/public-intake@1.1.0'
+node tools/publish-release.mjs --dry-run
 ```
 
-This preview is offline. npm may print “staged” during the dry run.
+For later releases replace the list with the reviewed package versions. Check the
+printed release order before uploading. A preview without `STACK_RELEASE` packs every
+public package. Live staging and publication require an explicit selection.
+Use `pnpm release:pack` to build just the selected archives in `dist/release`.
 
-### Stage the first release
+The pack checks reject unresolved workspace and catalog specifiers. Before a live
+upload, the publisher installs the exact selected archives together in a fresh npm
+project. Dependencies outside the selection must resolve from public npm.
+Use the release script for uploads. Running `npm publish` or `npm stage publish`
+from a library directory can leave workspace and catalog references unresolved.
 
-Enable 2FA on your npm account. Check `npm config get @makerkit:registry` and remove any legacy GitHub Packages mapping from the release environment. Sign in with the account that can publish under `@makerkit`.
+## Publish through GitHub Actions
 
-**Staging a new name makes it public.** npm creates a public `0.0.0-stage` placeholder for each new package. The release contents stay private until approval. See [npm staged publishing](https://docs.npmjs.com/staged-publishing/).
+Merge the reviewed release to main and wait for CI, including the database tests.
+Run **Release Stack** on main in the public `makerkit/stack` repository. Paste the
+value of `STACK_RELEASE` into **packages**, without quotes or the variable name.
+The workflow uses npm trusted publishing without a stored npm token.
+
+If publication stops partway through, retry from the same commit with the same
+selection. The publisher accepts an existing version only when its SHA-512 integrity
+matches the local tarball. If the contents differ, stop and prepare a new version.
+Verify the public versions and install the released packages from npm in a fresh app.
+
+## Stage new package names
+
+Verify the package inventory, license, repository URL, scope permissions and 2FA.
+Check `npm config get @makerkit:registry` and remove any legacy GitHub Packages mapping
+from the release environment. Set `STACK_RELEASE` to the reviewed selection first.
+
+```sh
+node tools/publish-release.mjs --stage --dry-run
+```
+
+The preview runs offline. npm may print “staged” during a dry run.
+**Staging a new name makes it public.** npm creates a public `0.0.0-stage` placeholder
+for each new package. The release contents stay private until approval.
+See [npm staged publishing](https://docs.npmjs.com/staged-publishing/).
 
 ```sh
 npm login --registry=https://registry.npmjs.org/
-STACK_VERSION=1.0.0 node tools/publish-release.mjs --stage
+node tools/publish-release.mjs --stage
 ```
 
-Never run `npm publish` or `npm stage publish` directly from a library directory: npm does not resolve pnpm workspace or catalog dependency specifiers when it packs that directory. Use the reviewed release script, which publishes the verified `pnpm pack` archives.
+The script never approves a release. If an upload stops before approval, rerun from
+the same build. The script skips matching staged versions and stops before uploading
+if it finds a conflicting checksum, tag or duplicate entry.
 
-The script checks and packs all libraries before staging them in dependency order. It never approves a release. If an upload stops **before approval**, rerun the same command from the same build. The script skips matching staged versions and stops before uploading if it finds a conflicting checksum, tag or duplicate entry. Inspect the staged versions on npm before resolving a conflict.
+1. Open **Account settings → Staged Packages** on npmjs.com. Wait for validation and
+   match the names, versions, `latest` tags and SHASUMs against the preview.
+   Run `npm stage list` to see pending versions from the terminal.
+2. If **Add to batch** is available, select the reviewed packages and approve with one
+   2FA challenge. Otherwise approve each package in dependency order.
+3. Verify each result. Retry failed approvals on npm before announcing the release.
 
-### Approve the batch
-
-1. Open **Account settings → Staged Packages** on npmjs.com. Wait for validation to finish. Match the package names, versions, `latest` tags and SHASUMs against the preview. Run `npm stage list` to see pending versions from the terminal.
-2. If **Add to batch** is available, select all 29 Stack packages, review the selection and approve with one 2FA challenge. Otherwise approve each package in dependency order.
-3. Check each result. A batch can partially succeed. Retry failed approvals on npm and verify the complete set before announcing the release. Install from npm in a fresh app and run the [Forms guide](https://makerkit.dev/docs/stack/intake/forms).
-
-### Connect GitHub Actions
-
-Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for each published package when the next release is ready. A new configuration expires unless the workflow successfully publishes within two days. Review the scope and workflow before accepting the prompts. The [npm trust command](https://docs.npmjs.com/cli/v11/commands/npm-trust/) runs under your npm account.
+Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for
+each new package when its next release is ready. Review the scope and workflow
+before accepting the prompts. For example, replace the package name below with the
+newly published name.
 
 ```sh
-for package in $(node -p 'require("./.changeset/config.json").fixed[0].join(" ")'); do
-  npm trust github "$package" --repo makerkit/stack --file release.yml --allow-publish --registry=https://registry.npmjs.org/ || break
-done
+npm trust github @makerkit/public-intake --repo makerkit/stack --file release.yml --allow-publish --registry=https://registry.npmjs.org/
 ```
-
-## Subsequent releases
-
-Review pending changesets, run `pnpm exec changeset version`, then refresh the lockfile
-with `pnpm install`. Check the versions and changelogs. If the repository enables
-`STACK_CHANGESETS_REQUIRED`, add an empty changeset with `pnpm exec changeset --empty`
-on the version-only branch. Merge the reviewed release to main.
-
-After CI passes, run **Release Stack** from the Actions tab on main with the exact version, without a leading v. The workflow only runs in the public `makerkit/stack` repository. It uses npm trusted publishing without a stored npm token.
-
-If publication stops partway through, rerun from the same commit. The publisher accepts an existing version only when its SHA-512 integrity matches the local tarball. If the contents differ, stop and prepare a new version. After the full set succeeds, install from npm in a fresh app and run the [Forms guide](https://makerkit.dev/docs/stack/intake/forms).

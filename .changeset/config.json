@@ -4,19 +4,14 @@
   "commit": false,
   "fixed": [
     [
-      "@makerkit/approvals",
       "@makerkit/booking",
       "@makerkit/booking-core",
       "@makerkit/booking-drizzle",
       "@makerkit/booking-postgres",
       "@makerkit/booking-testing",
-      "@makerkit/booking-webhooks",
-      "@makerkit/bulk-operations",
-      "@makerkit/change-history",
-      "@makerkit/conversations",
-      "@makerkit/data-exports",
-      "@makerkit/entitlements",
-      "@makerkit/files",
+      "@makerkit/booking-webhooks"
+    ],
+    [
       "@makerkit/forms",
       "@makerkit/forms-client",
       "@makerkit/forms-core",
@@ -24,20 +19,16 @@
       "@makerkit/forms-postgres",
       "@makerkit/forms-testing",
       "@makerkit/forms-yjs",
-      "@makerkit/forms-yjs-cloudflare",
-      "@makerkit/imports",
-      "@makerkit/integrations",
-      "@makerkit/limits",
-      "@makerkit/notifications",
-      "@makerkit/public-intake",
-      "@makerkit/shared-inbox",
-      "@makerkit/stack-kit",
-      "@makerkit/usage-metering"
+      "@makerkit/forms-yjs-cloudflare"
     ]
   ],
   "linked": [],
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": []
+  "ignore": [],
+  "privatePackages": {
+    "version": false,
+    "tag": false
+  }
 }

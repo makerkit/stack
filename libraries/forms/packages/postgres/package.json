@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/forms-postgres",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "PostgreSQL persistence and migrations",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/forms/packages/postgres#readme",
   "license": "MIT",
@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@makerkit/forms": "workspace:^",
-    "@makerkit/stack-kit": "workspace:*"
+    "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
     "@types/pg": "catalog:",
