@@ -1,5 +1,9 @@
 # MakerKit Stack changelog
 
+## 1.1.1
+
+- **Distribution.** Re-release Stack Kit, Change History, Conversations and Public Intake with resolved dependency specifiers. No runtime or schema changes. Use 1.1.1 instead of the malformed 1.1.0 npm artifacts.
+
 ## 1.1.0
 
 - **Public Intake.** Guards for anonymous form submissions and other public writes.

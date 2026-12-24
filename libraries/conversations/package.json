@@ -1,6 +1,6 @@
 {
   "name": "@makerkit/conversations",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Tenant-scoped threaded conversations",
   "homepage": "https://github.com/makerkit/stack/tree/main/libraries/conversations#readme",
   "license": "MIT",

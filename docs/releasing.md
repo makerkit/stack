@@ -35,11 +35,11 @@ pnpm test:consumer
 pnpm --filter @makerkit/entitlements run test:consumer
 ```
 
-The 1.1.0 release already includes its version changes. Skip the version step for this
+The 1.1.1 release already includes its version changes. Skip the version step for this
 release. Preview its four archives with the following commands.
 
 ```sh
-export STACK_RELEASE='@makerkit/stack-kit@1.1.0 @makerkit/change-history@1.1.0 @makerkit/conversations@1.1.0 @makerkit/public-intake@1.1.0'
+export STACK_RELEASE='@makerkit/stack-kit@1.1.1 @makerkit/change-history@1.1.1 @makerkit/conversations@1.1.1 @makerkit/public-intake@1.1.1'
 node tools/publish-release.mjs --dry-run
 ```
 
