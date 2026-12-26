@@ -107,6 +107,9 @@ describe("review schema hardening (ADR-0003/0008/0016)", () => {
         [schema],
       );
       await seedTimestampRows(client, schema);
+      await client.query(`INSERT INTO ${quoteIdent(schema)}.resource_blocks
+        (tenant_id, id, resource_id, starts_at, ends_at)
+        VALUES ('precision', 'closure', 'r', '2026-02-10T12:00:00Z', '2026-02-10T13:00:00Z')`);
       await client.query("BEGIN");
       await client.query(`INSERT INTO ${quoteIdent(schema)}.booking_events_pending
         (tenant_id, id, booking_id, sequence, type, payload)
@@ -126,7 +129,13 @@ describe("review schema hardening (ADR-0003/0008/0016)", () => {
            SET ${quotedColumn} = pg_catalog.date_trunc('milliseconds',
              COALESCE(${quotedColumn}, '2026-01-01T00:00:00Z')) + interval '1 microsecond'`,
           ),
-        ).rejects.toMatchObject({ code: "23514", constraint: `${table}_${name}_check` });
+        ).rejects.toMatchObject({
+          code: "23514",
+          constraint:
+            table === "resource_blocks" && name === "ends_at"
+              ? "resource_blocks_check"
+              : `${table}_${name}_check`,
+        });
         await client.query("ROLLBACK TO SAVEPOINT timestamp_precision");
       }
       await client.query("ROLLBACK");
@@ -208,7 +217,7 @@ describe("review schema hardening (ADR-0003/0008/0016)", () => {
         await expect(checkSchema({ client, schema })).rejects.toMatchObject({
           code: "SCHEMA_OUTDATED",
           message: expect.stringContaining("has drifted"),
-          details: { reason: "allocation_exclusion_missing", actualVersion: 1 },
+          details: { reason: "allocation_exclusion_missing", actualVersion: 2 },
         });
         expect((await migrate({ client, schema })).applied).toEqual([]);
         await expect(checkSchema({ client, schema })).rejects.toThrow(
@@ -219,7 +228,7 @@ describe("review schema hardening (ADR-0003/0008/0016)", () => {
         await client.query(
           `ALTER TABLE ${table} ADD CONSTRAINT allocations_no_overlap ${definition}`,
         );
-        await expect(checkSchema({ client, schema })).resolves.toEqual({ version: 1 });
+        await expect(checkSchema({ client, schema })).resolves.toEqual({ version: 2 });
       });
     },
   );

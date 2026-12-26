@@ -188,6 +188,9 @@ jobs:
       - run: pnpm --filter @makerkit/notifications run test:postgres
         env:
           STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/messaging run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
       - run: pnpm --filter @makerkit/usage-metering run test:postgres
         env:
           STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack

@@ -1,8 +1,9 @@
+import { readBlocks, writeBlock } from "./blocks.ts";
 import { BookingError, isBookingError } from "@makerkit/booking-core";
 import type { Clock } from "@makerkit/booking-core";
 import { isClock, readClockMs, systemClock } from "../internal/clock.ts";
 import type { BookingAdapter } from "../adapter.ts";
-import { dispatch, prepareCommand } from "./execute.ts";
+import { dispatch, prepareBlockCommand, prepareCommand } from "./execute.ts";
 import { createMutex } from "./mutex.ts";
 import { createReads } from "./reads.ts";
 import { adapterError, commitState, createState, forkState, snapshotState } from "./state.ts";
@@ -89,6 +90,22 @@ export function memoryAdapter(options?: {
       recurringBookings: true,
     },
     read: createReads(readState, clock),
+    blocks: {
+      async read(input, options) {
+        return readBlocks(readState(options), input);
+      },
+      async write(command, options) {
+        const prepared = prepareBlockCommand(command);
+        const transaction = options?.transaction;
+        const write = async () =>
+          writeBlock(
+            readState(transaction === undefined ? undefined : { transaction }),
+            prepared,
+            readClockMs(clock),
+          );
+        return transaction === undefined ? serialize(write) : write();
+      },
+    },
     async checkSchema() {
       return { version: 1 };
     },

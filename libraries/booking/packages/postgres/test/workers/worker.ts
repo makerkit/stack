@@ -133,7 +133,7 @@ async function runSmoke(environment: Environment) {
     const tenantId = crypto.randomUUID();
     const schema = `"${environment.BOOKING_SMOKE_SCHEMA}"`;
 
-    assert((await adapter.checkSchema()).version === 1, "Expected schema version 1");
+    assert((await adapter.checkSchema()).version === 2, "Expected schema version 2");
 
     await adapter.transaction!(async (transaction) => {
       await seedTenant(transaction, schema, tenantId);

@@ -1,3 +1,4 @@
+import type { ResourceBlock } from "../namespaces/blocks.ts";
 import type {
   Booking,
   BookingEvent,
@@ -13,6 +14,7 @@ import type { BlockedRange, BookingCommand, IdempotencyRecord } from "../adapter
 
 /** Private storage snapshot; tuple keys keep tenant and caller IDs unambiguous. */
 export interface MemoryState {
+  blocks: Map<string, ResourceBlock & { tenantId: string }>;
   blockingRanges: Map<string, RangeNode | undefined>;
   sharedRanges: Map<string, ReadonlyMap<string, BlockedRange>>;
   resources: Map<string, Resource>;
@@ -29,6 +31,7 @@ export interface MemoryState {
 /** Creates an empty, per-instance store. */
 export function createState(): MemoryState {
   return {
+    blocks: new Map(),
     blockingRanges: new Map(),
     sharedRanges: new Map(),
     resources: new Map(),
@@ -128,6 +131,7 @@ function unwrap<K, V>(map: Map<K, V>): Map<K, V> {
 /** Isolates a composition once; immutable entities and range trees can be shared. */
 export function snapshotState(state: MemoryState): MemoryState {
   return {
+    blocks: new Map(state.blocks),
     resources: new Map(state.resources),
     schedules: new Map(state.schedules),
     bookingTypes: new Map(state.bookingTypes),

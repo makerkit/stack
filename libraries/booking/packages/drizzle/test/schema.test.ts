@@ -9,6 +9,7 @@ import { validateSchemaName } from "../src/schema/schema-name.ts";
 
 const tableNames = {
   resources: "resources",
+  resourceBlocks: "resource_blocks",
   schedules: "schedules",
   scheduleRules: "schedule_rules",
   scheduleOverrides: "schedule_overrides",
@@ -27,7 +28,7 @@ const tableNames = {
 const dialect = new PgDialect();
 
 describe("US002 read-only storage metadata (ADR-0016)", () => {
-  it("exports exactly fourteen concrete tables and the factory", () => {
+  it("exports exactly the supported concrete tables and the factory", () => {
     expect(Object.keys(entry).sort()).toEqual(
       [...Object.keys(tableNames), "createBookingSchema"].sort(),
     );
@@ -107,6 +108,9 @@ describe("US002 read-only storage metadata (ADR-0016)", () => {
     expect(entry.bookingTypes.slotIntervalMinutes.notNull).toBe(false);
     expect(entry.bookings.cancelledAt.notNull).toBe(false);
     expect(entry.idempotencyKeys.bookingId.notNull).toBe(false);
+    expect(entry.idempotencyKeys.blockId.notNull).toBe(false);
+    expect(entry.resourceBlocks.endsAt.notNull).toBe(false);
+    expect(entry.resourceBlocks.cancelledAt.notNull).toBe(false);
     expect(entry.attendees.role.default).toBe("attendee");
     expect(entry.scheduleOverrides.mode.default).toBe("replace");
     expect(entry.schemaMigrations.namespace.default).toBe("core");

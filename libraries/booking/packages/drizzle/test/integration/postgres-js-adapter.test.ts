@@ -54,7 +54,7 @@ describe("US011 postgres.js under Drizzle", () => {
   it("normalizes row arrays and preserves JSON, exact instants, tenant scoping and nulls", async () => {
     await withDriver(async (database) => {
       const adapter = drizzleAdapter(database, { schema: driverSchema });
-      expect(await adapter.checkSchema()).toEqual({ version: 1 });
+      expect(await adapter.checkSchema()).toEqual({ version: 2 });
       const empty = await database.execute(sql`SELECT 1 WHERE false`);
       expect(Array.isArray(empty)).toBe(true);
       expect(empty).toHaveLength(0);

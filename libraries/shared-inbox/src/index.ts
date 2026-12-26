@@ -24,7 +24,24 @@ import {
   transactionRequired,
   SharedInboxError,
 } from "./errors.ts";
+import { assertActor, assertObject, assertRevision, fail, isUtcTime } from "./validation.ts";
+import { createDeliveries, copySent, startDelivery } from "./deliveries.ts";
+import type { Deliveries, DeliveryAttemptStore, SentDelivery } from "./deliveries.ts";
 
+export type {
+  Deliveries,
+  DeliveryAttemptStore,
+  StoredDeliveryAttempt,
+  DeliveryClaim,
+  DeliveryClaimResult,
+  DeliveryRevision,
+  ManagedDelivery,
+  ProviderError,
+  ProviderReference,
+  ProviderReceipt,
+  SentDelivery,
+  SendOutcome,
+} from "./deliveries.ts";
 export type { SharedInboxErrorCode } from "./errors.ts";
 export { isSharedInboxError, SharedInboxError } from "./errors.ts";
 export { bindReplyApprovals } from "./approvals.ts";
@@ -88,6 +105,8 @@ export type Command = InboxActor & { key: string } & (
     | { type: "note"; body: string; replyTo?: string; expectedRevision: number }
     | {
         type: "reply";
+        /** An outbound reply already submitted by the host. Requires managed deliveries. */
+        delivery?: SentDelivery;
         body: string;
         replyTo?: string;
         expectedRevision: number;
@@ -128,7 +147,7 @@ export type DeliveryReport = {
   messageId: string;
   /** The delivery `revision` read before the attempt started. */
   expectedRevision: number;
-  status: Exclude<DeliveryStatus, "queued">;
+  status: "sent" | "failed" | "unknown";
   providerId?: string;
 };
 /** A missing delivery or a refused report throws `NOT_FOUND` instead. */
@@ -200,6 +219,8 @@ export interface SharedInboxStoreTransaction {
   /** Serializes intake of one provider event and returns the conversation it was routed to. */
   lockInbound(tenantId: string, mailbox: string, eventId: string): Promise<string | null>;
   saveInbound(scope: InboxScope, mailbox: string, eventId: string, now: Date | null): Promise<void>;
+  /** Opt in to managed delivery for new replies. Existing legacy rows remain independent. */
+  readonly attempts?: DeliveryAttemptStore;
   delivery(scope: InboxScope, messageId: string): Promise<Delivery | null>;
   queueDelivery(scope: InboxScope, messageId: string): Promise<void>;
   /** Compare-and-set on the delivery revision. */
@@ -237,13 +258,24 @@ export type ReplyApprovals = {
   }): Promise<void>;
 };
 
-export type OutboundReply = InboxScope & { messageId: string; tx: SqlExecutor };
+export type OutboundReply = InboxScope & {
+  messageId: string;
+  tx: SqlExecutor;
+  /** Present on managed jobs. Unique for every retry of the same reply. */
+  jobKey?: string;
+};
 
 export type SharedInboxOptions = {
   /** Conversations over the same database; the inbox joins it to its own transactions. */
   conversations: ConversationsService;
   store: SharedInboxStore;
-  /** Called once per operation, inside its transaction. */
+  /** Duration of a managed claim, in milliseconds. Defaults to 60,000. */
+  deliveryLeaseMs?: number;
+  /** Attest the outbound origin of a directly appended Conversations message for recordSent. */
+  isOutboundReply?(
+    input: OutboundReply & { authorId: string; actorId: string },
+  ): boolean | Promise<boolean>;
+  /** Called inside the operation transaction. Externally sent replies check both reply and deliver. */
   authorize(request: InboxAuthorization): boolean | Promise<boolean>;
   /** Writes a durable outbox job for a customer-visible reply, in the same transaction. */
   enqueueReply(reply: OutboundReply): Promise<void>;
@@ -262,6 +294,8 @@ export interface SharedInboxClient {
   draft(actor: InboxActor, id: string): Promise<Draft | null>;
   pendingDrafts(actor: InboxActor, options?: PageOptions): Promise<Page<Draft> | null>;
   list(actor: { actorId: string }, query: QueueOptions): Promise<Page<Ticket> | null>;
+  /** Claims, settlements and provider receipts for managed replies. */
+  readonly deliveries: Deliveries;
   delivery(actor: InboxActor, messageId: string): Promise<Delivery | null>;
   reportDelivery(actor: InboxActor, report: DeliveryReport): Promise<DeliveryReportResult>;
   execute(command: Command): Promise<CommandResult>;
@@ -321,24 +355,11 @@ const maxBodyLength = 32000;
 /** Inbound receipts are keyed `source/<digest>`, so callers may not choose such keys themselves. */
 const sourceKeyPrefix = "source/";
 
-const fail = (issue: { path: string; reason: string }) => invalidInput(issue.path, issue.reason);
-
 function assertBody(body: unknown): void {
   if (typeof body !== "string") throw invalidInput("body", "not_string");
   if (body.trim() === "") throw invalidInput("body", "empty");
   if (body.length > maxBodyLength) throw invalidInput("body", "too_long");
   if (body.includes("\0") || !body.isWellFormed()) throw invalidInput("body", "malformed");
-}
-
-function assertActor(actor: InboxActor): void {
-  assertId(actor.conversationId, "conversationId", fail);
-  assertId(actor.actorId, "actorId", fail);
-}
-
-function assertRevision(value: unknown, path: string): void {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw invalidInput(path, "not_revision");
-  }
 }
 
 function pageSize(limit: unknown, fallback: number): number {
@@ -355,21 +376,10 @@ function pageSize(limit: unknown, fallback: number): number {
 }
 
 type QueuePosition = { at: string | null; id: string };
-function isQueueTime(value: unknown): boolean {
-  if (typeof value !== "string" || value.length !== 24 || value.startsWith("0000")) return false;
-  const time = new Date(value);
-  return Number.isFinite(time.getTime()) && time.toISOString() === value;
-}
 const isQueuePosition = (position: JsonObject): position is QueuePosition =>
-  (position["at"] === null || isQueueTime(position["at"])) && validateId(position["id"]) === null;
+  (position["at"] === null || isUtcTime(position["at"])) && validateId(position["id"]) === null;
 const isDraftPosition = (position: JsonObject): position is { id: string } =>
   validateId(position["id"]) === null;
-
-function assertObject(value: unknown, path: string): void {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw invalidInput(path, "not_object");
-  }
-}
 
 function readCursor<P extends JsonObject>(
   cursor: string | null | undefined,
@@ -418,6 +428,9 @@ function splitPage<Row>(
 /** Copies caller-owned objects so validation and use observe the same values. */
 function copyCommand(input: Command): Command {
   assertObject(input, "command");
+  if (input.type === "reply" && "delivery" in input) {
+    return { ...input, delivery: copySent(input.delivery) };
+  }
   if (input.type === "receive" && input.source !== undefined) {
     assertObject(input.source, "source");
     return { ...input, source: { ...input.source } };
@@ -498,6 +511,10 @@ function commandContent(command: Command, includeSource = true): string {
     case "note":
     case "reply": {
       const content = [...prefix, command.body, command.replyTo ?? null];
+      if (command.type === "reply" && command.delivery) {
+        const { mailbox, providerId } = command.delivery.reference;
+        content.push("sent", mailbox, providerId);
+      }
       if (command.type === "receive" && command.source && includeSource) {
         content.push(command.source.mailbox, command.source.eventId);
       }
@@ -531,7 +548,14 @@ const operationsKey = Symbol.for("@makerkit/shared-inbox/active-operations");
 const registry = globalThis as typeof globalThis & { [operationsKey]?: WeakSet<object> };
 
 export function createSharedInbox(options: SharedInboxOptions): SharedInboxService {
-  const { store, clock } = options;
+  const { store, clock, deliveryLeaseMs = 60_000 } = options;
+  if (
+    !Number.isInteger(deliveryLeaseMs) ||
+    deliveryLeaseMs < 1 ||
+    deliveryLeaseMs > 2_147_483_647
+  ) {
+    throw invalidInput("deliveryLeaseMs", "out_of_range");
+  }
   const activeOperations = (registry[operationsKey] ??= new WeakSet<object>());
 
   function commandTime(): Date | null {
@@ -661,6 +685,8 @@ export function createSharedInbox(options: SharedInboxOptions): SharedInboxServi
             : { actor, operation: command.type, conversationId },
         );
         if (!permitted) throw notFound();
+        const sent = command.type === "reply" ? command.delivery : undefined;
+        if (sent && !(await mayAccess(tx, command, "deliver"))) throw notFound();
         const firstRoute = source
           ? await tx.lockInbound(tenantId, source.mailbox, source.eventId)
           : null;
@@ -757,8 +783,7 @@ export function createSharedInbox(options: SharedInboxOptions): SharedInboxServi
             ...withReplyTo(replyTo),
           });
           if (result.status === "appended") {
-            await tx.queueDelivery(scope, result.messageId);
-            await options.enqueueReply({ ...scope, messageId: result.messageId, tx: tx.executor });
+            await startDelivery(tx, scope, result.messageId, options, sent);
             update.state = "waiting_for_customer";
             update.waiting = "clear";
             update.responded = true;
@@ -880,6 +905,24 @@ export function createSharedInbox(options: SharedInboxOptions): SharedInboxServi
 
       // Each method copies its caller-owned inputs first, so validation and use see the same values.
       return {
+        deliveries: createDeliveries({
+          joined: bound !== null,
+          tenantId,
+          options,
+          deliveryLeaseMs,
+          run,
+          mayAccess,
+          commandTime,
+          conversationsClient,
+          async lockTicket(tx, conversationId) {
+            const result = await lock(
+              tx,
+              conversationsClient.inTransaction(tx.executor),
+              conversationId,
+            );
+            return result.status === "locked";
+          },
+        }),
         async open(request, resource) {
           const actor = { ...request };
           const subject = { ...resource };

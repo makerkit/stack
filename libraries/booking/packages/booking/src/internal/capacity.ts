@@ -4,7 +4,7 @@ import type { MetadataSchemas } from "../metadata.ts";
 import type { ServiceContext } from "./context.ts";
 import { validationError } from "./validation.ts";
 
-interface SeatRange extends IntervalMs {
+export interface SeatRange extends IntervalMs {
   seats?: number;
 }
 

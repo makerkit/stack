@@ -14,6 +14,7 @@ import {
   assertIdentifier,
   snapshotInput,
   validationError,
+  validateMinutes,
   type ValidationPath,
 } from "./validation.ts";
 
@@ -84,26 +85,35 @@ export function readSchedulingOptions(
 function readPolicy(input: SchedulingPolicy, manual: boolean): SchedulingPolicy {
   const policy = snapshotInput(input, ["options", "policy"]);
   for (const key of Object.keys(policy)) {
-    if (key !== "durationMinutes" && key !== "schedule" && key !== "schedules") {
+    if (
+      key !== "gapMinutes" &&
+      key !== "durationMinutes" &&
+      key !== "schedule" &&
+      key !== "schedules"
+    ) {
       throw invalidOption("policy");
     }
   }
-  const { durationMinutes, schedule, schedules } = policy;
-  const duration =
-    durationMinutes === undefined
-      ? {}
-      : {
-          durationMinutes: validateBookingDuration(durationMinutes, [
-            "options",
-            "policy",
-            "durationMinutes",
-          ]),
-        };
+  const { durationMinutes, gapMinutes, schedule, schedules } = policy;
+  const fields: Pick<SchedulingPolicy, "durationMinutes" | "gapMinutes"> = {};
+  if (gapMinutes !== undefined) {
+    if (manual) throw invalidOption("policy");
+    fields.gapMinutes = validateMinutes(gapMinutes, ["options", "policy", "gapMinutes"], {
+      allowZero: true,
+    });
+  }
+  if (durationMinutes !== undefined) {
+    fields.durationMinutes = validateBookingDuration(durationMinutes, [
+      "options",
+      "policy",
+      "durationMinutes",
+    ]);
+  }
   if (schedule !== undefined) {
     if (manual || schedules !== undefined) throw invalidOption("policy");
-    return { ...duration, schedule: readSchedule(schedule, ["options", "policy", "schedule"]) };
+    return { ...fields, schedule: readSchedule(schedule, ["options", "policy", "schedule"]) };
   }
-  if (schedules === undefined) return duration;
+  if (schedules === undefined) return fields;
   if (manual) throw invalidOption("policy");
 
   const path = ["options", "policy", "schedules"];
@@ -113,7 +123,7 @@ function readPolicy(input: SchedulingPolicy, manual: boolean): SchedulingPolicy 
     assertIdentifier(id, path);
     return [id, readSchedule(hours, [...path, id])] as const;
   });
-  return { ...duration, schedules: Object.fromEntries(normalized) };
+  return { ...fields, schedules: Object.fromEntries(normalized) };
 }
 
 function readSchedule(input: ScheduleInput, path: ValidationPath): ScheduleInput {
@@ -158,6 +168,12 @@ export function applySchedulingPolicy(
     };
   });
   const result = { ...context, bookingType, resources };
+  if (policy?.gapMinutes !== undefined) {
+    if (resources.some(({ capacity = 1 }) => capacity > 1)) {
+      throw validationError("unsupported_capacity", undefined, ["options", "policy", "gapMinutes"]);
+    }
+    result.gapMinutes = policy.gapMinutes;
+  }
   if (placement === "manual") result.manual = { allowEnded: allowEnded === true };
   return result;
 }

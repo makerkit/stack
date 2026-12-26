@@ -38,7 +38,7 @@ describe("US011 PGlite under Drizzle", () => {
   it("loads btree_gist and preserves JSON, milliseconds, tenants and nullable-row policy", async () => {
     await withDriver(async (database) => {
       const adapter = drizzleAdapter(database, { schema: driverSchema });
-      expect(await adapter.checkSchema()).toEqual({ version: 1 });
+      expect(await adapter.checkSchema()).toEqual({ version: 2 });
       expect(await adapter.execute(driverBooking("booking"))).toMatchObject({ ok: true });
       const identity = { tenantId: "driver-tenant", id: "booking" };
 

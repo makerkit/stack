@@ -40,7 +40,7 @@ describe("createTestBooking", () => {
       .create({ bookingTypeId: intro.id, startsAt: "2026-03-02T09:00:00.000Z" })
       .catch((failure: unknown) => failure);
     expect(isBookingError(error, "SLOT_UNAVAILABLE")).toBe(true);
-    expect(await booking.adapter.checkSchema()).toEqual({ version: 1 });
+    expect(await booking.adapter.checkSchema()).toEqual({ version: 2 });
   });
 
   it("installs into a custom schema and keeps tenants apart", async () => {

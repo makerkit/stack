@@ -1,3 +1,5 @@
+import { gapWindow } from "../internal/gap-window.ts";
+import { hasBlock } from "./blocks.ts";
 import { nextWriteInstant } from "../internal/clock.ts";
 import { visibleValues } from "./staged-map.ts";
 import { normalizeBookingLimits } from "../internal/booking-limits.ts";
@@ -27,7 +29,12 @@ import type {
   WallTimeInterval,
 } from "@makerkit/booking-core";
 import { BOOKING_COMMAND_TYPES } from "../adapter.ts";
-import type { BookingCommand, BookingLimitPeriods, CommandResult } from "../adapter.ts";
+import type {
+  BlockCommand,
+  BookingCommand,
+  BookingLimitPeriods,
+  CommandResult,
+} from "../adapter.ts";
 import { findRanges, insertRange, overlapsRange, removeRange } from "./ranges.ts";
 import { adapterError, key } from "./state.ts";
 import type { MemoryState } from "./state.ts";
@@ -223,6 +230,49 @@ function validateLimitPeriods(limitPeriods: BookingLimitPeriods): void {
   }
 }
 
+function validateClaim(command: Pick<BlockCommand, "idempotency">): void {
+  if (command.idempotency !== null) {
+    text(command.idempotency.scope);
+    text(command.idempotency.key);
+    text(command.idempotency.requestHash);
+    requireCondition(Array.from(command.idempotency.key).length <= 255);
+    command.idempotency.expiresAt = parseInstant(command.idempotency.expiresAt);
+  }
+}
+
+/** Raw adapter callers can supply offsets. Always compare canonical UTC bounds under lock. */
+export function prepareBlockCommand(input: BlockCommand): BlockCommand {
+  try {
+    const command = normalizeJson(input) as BlockCommand;
+    text(command.tenantId);
+    validateClaim(command);
+    const scope = command.type === "block.create" ? "blocks.create" : "blocks.cancel";
+    requireCondition(command.idempotency === null || command.idempotency.scope === scope);
+    if (command.type === "block.cancel") {
+      text(command.id);
+      return command;
+    }
+    requireCondition(command.type === "block.create");
+    const { block } = command;
+    text(block.id);
+    text(block.resourceId);
+    requireCondition(block.cancelledAt === null);
+    if (block.reason !== null) {
+      text(block.reason);
+      requireCondition(block.reason.length <= 4000);
+    }
+    block.startsAt = parseInstant(block.startsAt);
+    if (block.endsAt !== null) {
+      block.endsAt = parseInstant(block.endsAt);
+      requireCondition(block.endsAt > block.startsAt);
+    }
+    return command;
+  } catch (error) {
+    if (isBookingError(error)) throw error;
+    throw adapterError();
+  }
+}
+
 function validateBookingCommand(command: Extract<BookingCommand, { event: unknown }>): void {
   if (command.event.type === "confirmed" || command.event.type === "expired") {
     requireCondition(command.type === "booking.setStatus" && command.holdAction !== undefined);
@@ -240,16 +290,11 @@ function validateBookingCommand(command: Extract<BookingCommand, { event: unknow
   jsonObject(command.event.payload);
   command.event.at = parseInstant(command.event.at);
 
-  if (command.idempotency !== null) {
-    text(command.idempotency.scope);
-    text(command.idempotency.key);
-    text(command.idempotency.requestHash);
-    requireCondition(Array.from(command.idempotency.key).length <= 255);
-    command.idempotency.expiresAt = parseInstant(command.idempotency.expiresAt);
-  }
+  validateClaim(command);
 
   if ("admission" in command && command.admission !== undefined) {
-    const { bookingTypeVersion, resources } = command.admission;
+    const { bookingTypeVersion, resources, gapMinutes } = command.admission;
+    if (gapMinutes !== undefined) integer(gapMinutes);
     if (command.admission.noticeThrough !== undefined) {
       command.admission.noticeThrough = parseInstant(command.admission.noticeThrough);
     }
@@ -630,18 +675,46 @@ function requireReference(store: Map<string, unknown>, tenantId: string, id: str
   if (id !== null && !store.has(key(tenantId, id))) throw adapterError("driver_error");
 }
 
-function hasConflict(state: MemoryState, candidate: Booking): boolean {
+function expandedAllocation(allocation: Allocation, gapMinutes: number): Allocation {
+  if (!gapMinutes) return allocation;
+  const { startMs, endMs } = gapWindow(
+    {
+      startMs: Date.parse(allocation.blockedStartsAt),
+      endMs: Date.parse(allocation.blockedEndsAt),
+    },
+    gapMinutes * 60_000,
+  );
+  return {
+    ...allocation,
+    blockedStartsAt: fromEpochMs(startMs),
+    blockedEndsAt: fromEpochMs(endMs),
+  };
+}
+
+function hasConflict(state: MemoryState, candidate: Booking, gapMinutes?: number): boolean {
   return candidate.allocations.some((allocation) => {
     const identity = key(candidate.tenantId, allocation.resourceId);
     const capacity = state.resources.get(identity)?.capacity ?? 1;
     const seats = allocation.seats ?? 1;
     if (seats > capacity) return true;
     if (!isBlockingStatus(candidate.status)) return false;
-    if (capacity === 1) {
-      return overlapsRange(
-        state.blockingRanges.get(identity),
+    if (
+      hasBlock(
+        state,
+        candidate.tenantId,
+        allocation.resourceId,
         allocation.blockedStartsAt,
         allocation.blockedEndsAt,
+      )
+    )
+      return true;
+    if (gapMinutes !== undefined) requireCondition(capacity === 1);
+    if (capacity === 1) {
+      const expanded = expandedAllocation(allocation, gapMinutes ?? 0);
+      return overlapsRange(
+        state.blockingRanges.get(identity),
+        expanded.blockedStartsAt,
+        expanded.blockedEndsAt,
         candidate.id,
       );
     }
@@ -723,7 +796,12 @@ function updateBlockingRanges(
  * candidate overlaps, as PostgreSQL releases their exclusion claims under the resource lock.
  * The hold keeps its status until the expiry sweep records the expiry.
  */
-function releaseOverdueHolds(state: MemoryState, candidate: Booking, now: number): void {
+function releaseOverdueHolds(
+  state: MemoryState,
+  candidate: Booking,
+  now: number,
+  gapMinutes = 0,
+): void {
   const holds = state.activeHolds.get(candidate.tenantId);
   if (holds === undefined) return;
 
@@ -734,7 +812,7 @@ function releaseOverdueHolds(state: MemoryState, candidate: Booking, now: number
 
   for (const allocation of candidate.allocations) {
     const identity = key(candidate.tenantId, allocation.resourceId);
-    releaseExclusiveRanges(state, identity, allocation, overdue);
+    releaseExclusiveRanges(state, identity, expandedAllocation(allocation, gapMinutes), overdue);
     releaseSharedRanges(state, identity, allocation, overdue);
   }
 }
@@ -950,11 +1028,12 @@ function writeBooking(
     };
   }
 
-  if (isBlockingStatus(booking.status)) releaseOverdueHolds(state, booking, now);
+  const gapMinutes = "admission" in command ? command.admission?.gapMinutes : undefined;
+  if (isBlockingStatus(booking.status)) releaseOverdueHolds(state, booking, now, gapMinutes);
 
   for (const allocation of booking.allocations) {
     requireReference(state.resources, tenantId, allocation.resourceId);
-    if (hasConflict(state, { ...booking, allocations: [allocation] })) {
+    if (hasConflict(state, { ...booking, allocations: [allocation] }, gapMinutes)) {
       return { ok: false, reason: "conflict" };
     }
   }
@@ -1169,10 +1248,11 @@ function writeRoundRobinBooking(
   const reason = limitRefusal(state, booking, now, command.limitPeriods);
   if (reason !== undefined) return { ok: false, reason };
 
-  releaseOverdueHolds(state, booking, now);
+  const gapMinutes = command.admission?.gapMinutes;
+  releaseOverdueHolds(state, booking, now, gapMinutes);
   const available = booking.allocations.filter((allocation) => {
     requireReference(state.resources, command.tenantId, allocation.resourceId);
-    return !hasConflict(state, { ...booking, allocations: [allocation] });
+    return !hasConflict(state, { ...booking, allocations: [allocation] }, gapMinutes);
   });
   const last = state.roundRobinCursors.get(identity);
   const next =

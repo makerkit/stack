@@ -667,8 +667,10 @@ describeWithDatabase("Shared Inbox on PostgreSQL", () => {
     const report = await plan({ executor: root, migrations: elsewhere, schema: schemas.inbox });
     const fresh = await plan({ executor: root, migrations, schema: janitor.name("inbox_none") });
 
-    expect(report).toMatchObject({ version: 1, pending: [] });
-    expect(report.applied[0]?.checksum).toBe(fresh.pending[0]?.checksum);
+    expect(report).toMatchObject({ version: 2, pending: [] });
+    expect(report.applied.map(({ checksum }) => checksum)).toEqual(
+      fresh.pending.map(({ checksum }) => checksum),
+    );
     await expect(
       migrate({ executor: root, migrations: elsewhere, schema: schemas.inbox }),
     ).resolves.toMatchObject({ applied: [] });
@@ -703,7 +705,7 @@ describeWithDatabase("Shared Inbox on PostgreSQL", () => {
     expect(rows).toEqual([{ target: schemas.conversations }]);
     await expect(
       checkSchema({ executor: root, migrations, schema: schemas.inbox }),
-    ).resolves.toMatchObject({ version: 1 });
+    ).resolves.toMatchObject({ version: 2 });
   });
 
   test("the documented preview upgrade yields a fresh install's schema and backfills wait times", async () => {

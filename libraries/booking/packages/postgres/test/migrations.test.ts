@@ -1,3 +1,5 @@
+import { createBooking } from "@makerkit/booking";
+import { driverBooking, seedDriverReferences } from "./recipes/driver-fixtures.ts";
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
@@ -12,6 +14,8 @@ import { catalogSnapshot, releaseCatalogSnapshotPath } from "./helpers/catalog-s
 import type { MigrationClient } from "./helpers/session.ts";
 
 const baselineChecksum = "dc3abc380886cb3ab9fe409f640dcb71524f15fe33aa44f7b79ff204a150b8e6";
+
+const blocksChecksum = "2cde717c622517f301e22643a37e08960cec8006bebcc57c780fa86e5c12af1e";
 
 async function readMigrationFile(name: string): Promise<string> {
   return readFile(new URL(`../migrations/${name}`, import.meta.url), "utf8");
@@ -40,25 +44,34 @@ async function withDatabase(
 }
 
 describe("Booking installation", () => {
-  it("uses the canonical SQL as the only baseline", async () => {
+  it("uses the canonical SQL for each immutable migration", async () => {
     const files = await readdir(new URL("../migrations/", import.meta.url));
-    expect(files.filter((name) => name.endsWith(".sql"))).toEqual(["0001_init.sql"]);
+    expect(files.filter((name) => name.endsWith(".sql")).sort()).toEqual([
+      "0001_init.sql",
+      "0002_resource_blocks.sql",
+    ]);
     const source = await readMigrationFile("0001_init.sql");
     expect(sha256(source)).toBe(baselineChecksum);
-    expect(migrations.migrations).toEqual([{ version: 1, name: "0001_init.sql", sql: source }]);
+    const second = await readMigrationFile("0002_resource_blocks.sql");
+    expect(sha256(second)).toBe(blocksChecksum);
+    expect(migrations.migrations).toEqual([
+      { version: 1, name: "0001_init.sql", sql: source },
+      { version: 2, name: "0002_resource_blocks.sql", sql: second },
+    ]);
   });
 
-  it("installs the full schema, records one ledger row, and reruns without writes", async () => {
+  it("installs the full schema, records each ledger row, and reruns without writes", async () => {
     await withDatabase(async (executor, client) => {
       const schema = "Command_Installation";
       expect((await plan({ executor, migrations, schema })).pending).toMatchObject([
         { namespace: "core", version: 1, name: "0001_init.sql" },
+        { namespace: "core", version: 2, name: "0002_resource_blocks.sql" },
       ]);
       expect(await migrate({ executor, migrations, schema })).toMatchObject({
-        version: 1,
-        applied: [{ version: 1 }],
+        version: 2,
+        applied: [{ version: 1 }, { version: 2 }],
       });
-      expect(await postgresAdapter(executor, { schema }).checkSchema()).toEqual({ version: 1 });
+      expect(await postgresAdapter(executor, { schema }).checkSchema()).toEqual({ version: 2 });
       expect(await catalogSnapshot(client, schema)).toBe(
         await readFile(releaseCatalogSnapshotPath, "utf8"),
       );
@@ -72,7 +85,66 @@ describe("Booking installation", () => {
         ).rows,
       ).toEqual([
         { namespace: "core", version: 1, name: "0001_init.sql", checksum: baselineChecksum },
+        {
+          namespace: "core",
+          version: 2,
+          name: "0002_resource_blocks.sql",
+          checksum: blocksChecksum,
+        },
       ]);
+    });
+  });
+
+  it("upgrades v1 in place, protects blocks from legacy writes and rolls back failed block claims", async () => {
+    await withDatabase(async (executor, raw) => {
+      const v1 = { ...migrations, migrations: migrations.migrations.slice(0, 1) };
+      await migrate({ executor, migrations: v1 });
+      await seedDriverReferences(executor);
+      const adapter = postgresAdapter(executor);
+      await expect(adapter.checkSchema()).rejects.toMatchObject({
+        code: "SCHEMA_OUTDATED",
+        details: { requiredVersion: 2, actualVersion: 1 },
+      });
+      const legacy = async (id: string) =>
+        (
+          await raw.query("SELECT booking.execute_command($1::jsonb) AS result", [
+            JSON.stringify({ v: 1, ...driverBooking(id) }),
+          ])
+        ).rows[0]?.result;
+      expect(await legacy("before-upgrade")).toMatchObject({ ok: true });
+      const upgraded = await migrate({ executor, migrations });
+      expect(upgraded.applied).toMatchObject([{ version: 2 }]);
+      const client = createBooking({ adapter }).forTenant("driver-tenant");
+      const request = {
+        resourceId: "host",
+        startsAt: "2026-02-10T09:00Z",
+        endsAt: null,
+        idempotencyKey: "closure",
+      };
+      const blocks = client.staff().blocks;
+      await expect(blocks.create(request)).rejects.toMatchObject({ code: "SLOT_UNAVAILABLE" });
+      expect((await client.bookings.get({ id: "before-upgrade" })).status).toBe("confirmed");
+      await client.staff().bookings.cancel({ id: "before-upgrade" }, { allowStarted: true });
+      const block = await blocks.create(request);
+      expect(await legacy("blocked")).toEqual({ ok: false, reason: "conflict" });
+      await expect(blocks.create({ ...request, idempotencyKey: "second" })).rejects.toMatchObject({
+        code: "SLOT_UNAVAILABLE",
+      });
+      await expect(blocks.create({ ...request, reason: "changed" })).rejects.toMatchObject({
+        code: "IDEMPOTENCY_KEY_REUSED",
+      });
+      const cancelled = await blocks.cancel({ id: block.id, idempotencyKey: "cancel" });
+      expect(await blocks.create(request)).toEqual(cancelled);
+      expect(await blocks.cancel({ id: block.id })).toEqual(cancelled);
+      expect(await legacy("released")).toMatchObject({ ok: true });
+      expect(
+        (
+          await raw.query(
+            "SELECT count(*)::int AS n FROM booking.idempotency_keys WHERE block_id IS NOT NULL",
+          )
+        ).rows,
+      ).toEqual([{ n: 2 }]);
+      expect(await migrate({ executor, migrations })).toMatchObject({ version: 2, applied: [] });
     });
   });
 
@@ -111,13 +183,20 @@ describe("Booking installation", () => {
     await withDatabase(async (executor, client) => {
       await expect(postgresAdapter(executor).checkSchema()).rejects.toMatchObject({
         code: "SCHEMA_OUTDATED",
-        details: { reason: "schema_missing", requiredVersion: 1, actualVersion: 0 },
+        details: { reason: "schema_missing", requiredVersion: 2, actualVersion: 0 },
       });
       await migrate({ executor, migrations });
+      await client.query(
+        "ALTER TABLE booking.resource_blocks DROP CONSTRAINT resource_blocks_no_overlap",
+      );
+      await expect(postgresAdapter(executor).checkSchema()).rejects.toMatchObject({
+        code: "SCHEMA_OUTDATED",
+        details: { reason: "block_exclusion_missing", actualVersion: 2 },
+      });
       await client.query("ALTER TABLE booking.allocations DROP CONSTRAINT allocations_no_overlap");
       await expect(postgresAdapter(executor).checkSchema()).rejects.toMatchObject({
         code: "SCHEMA_OUTDATED",
-        details: { reason: "allocation_exclusion_missing", actualVersion: 1 },
+        details: { reason: "allocation_exclusion_missing", actualVersion: 2 },
       });
     });
   });

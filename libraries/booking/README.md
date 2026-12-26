@@ -30,7 +30,7 @@ Scope every call with `forTenant`, using the tenant ID from your authenticated
 server context.
 
 Use `createTestBooking()` or the memory adapter in tests, and PostgreSQL or Drizzle
-in production. Apply the [Booking schema](packages/postgres/README.md) (version 1)
+in production. Apply the [Booking schema](packages/postgres/README.md) (version 2)
 before creating the production client.
 
 ## Packages
@@ -57,17 +57,19 @@ pnpm add -D @electric-sql/pglite
 
 With Drizzle, add `@makerkit/booking-drizzle` and `drizzle-orm` as well.
 
-## Upgrade to Booking 1.1.0
+## Upgrade Booking
 
-Upgrade the Booking packages your app uses together, including the PostgreSQL
-or Drizzle adapter. The database schema stays at version 1. Stack Kit and Forms
-have their own releases.
+Upgrade the Booking packages together. Apply the [PostgreSQL migration](packages/postgres/README.md#check-the-schema-at-startup)
+and grant the server role access to `resource_blocks` before resuming writes.
+Schema version 2 keeps existing bookings and protects new closures even when an older
+writer submits a visit. Switch over readers before enabling closures, since older
+previews cannot show them.
 
 Ordinary calls keep their existing rules. After checking staff permissions in
 your app, use [`client.staff()`](#book-a-walk-in-and-correct-its-time) for a
 walk-in or [replace hours for one visit](packages/booking/README.md#server-scheduling-options).
 In a transaction use `tx.staff()` on the callback client. If a test double
-implements the full `BookingClient` interface, add `staff()` or use the memory adapter.
+implements the full `BookingClient` interface, include `blocks` on both the tenant and staff clients or use the memory adapter.
 
 With an injected PostgreSQL adapter clock, manual writes with an end cutoff need a transactional
 executor such as `fromPg(pool)` to check the end time after a lock wait.
@@ -199,6 +201,7 @@ and `reschedule`.
 | Namespace      | Methods                                                                                                                     |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `resources`    | `create`, `get`, `list`, `update`, `archive`                                                                                |
+| `blocks`       | `list` on all clients and `create`, `cancel` on staff clients                                                               |
 | `schedules`    | `create`, `get`, `list`, `update`, `setOverrides`, `removeOverrides`, `delete`                                              |
 | `bookingTypes` | `create`, `get`, `list`, `update`, `archive`                                                                                |
 | `availability` | `list` (open slots for a new booking), `check` (one start time), `listForReschedule` (destinations for an existing booking) |
@@ -207,7 +210,7 @@ and `reschedule`.
 | (client)       | `transaction(fn)`: run several calls atomically                                                                             |
 
 A `get` throws `NOT_FOUND` when the record does not exist in the tenant. A `list`
-on `resources`, `schedules`, `bookingTypes` or `bookings` returns one page,
+on `resources`, `blocks`, `schedules`, `bookingTypes` or `bookings` returns one page,
 `{ items, nextCursor }`. Pass `nextCursor` back as `cursor` with the same filters
 to read the next page; `null` marks the last one.
 
@@ -294,6 +297,10 @@ await clinic.availability.list({
   dates: { from: "2026-11-23", to: "2026-11-27", timeZone: "America/New_York" },
 });
 ```
+
+### Close a resource or leave a break between appointments
+
+Use [resource blocks](packages/booking/README.md#resource-blocks) for lunch, time off or an indefinite closure. A block reserves all seats and stays out of booking reports and quotas. To leave extra time between appointments, pass [`policy.gapMinutes`](packages/booking/README.md#server-scheduling-options) on each scheduled staff call. Booking adds the gap once beyond the stored buffers. Blocks need no extra break.
 
 ### Reserve a host and a room together
 

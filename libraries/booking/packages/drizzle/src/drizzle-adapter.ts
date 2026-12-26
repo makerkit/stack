@@ -202,6 +202,26 @@ export function drizzleAdapter<Tx extends DrizzleTransaction<Tx>>(
       recurringBookings: true,
     } as BookingAdapter<Tx>["capabilities"],
     read: createReads(() => resolveRoot().read, joined.read, adaptTransaction),
+    ...(joined.blocks && {
+      blocks: {
+        async read(input, options) {
+          const tx = options?.transaction;
+          if (tx === undefined) return resolveRoot().blocks!.read(input);
+          return observeJoined(
+            tx,
+            joined.blocks!.read(input, { transaction: adaptTransaction(tx) }),
+          );
+        },
+        async write(command, options) {
+          const tx = options?.transaction;
+          if (tx === undefined) return resolveRoot().blocks!.write(command);
+          return observeJoined(
+            tx,
+            joined.blocks!.write(command, { transaction: adaptTransaction(tx) }),
+          );
+        },
+      },
+    }),
     async execute(command, executionOptions) {
       if (executionOptions?.transaction === undefined) return resolveRoot().execute(command);
 

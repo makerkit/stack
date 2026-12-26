@@ -67,7 +67,7 @@ describe("Drizzle custom migration export (DEC005: file contract, no drizzle-kit
       const input = { directory: output, ...(schema === undefined ? {} : { schema }) };
       const result = await exportDrizzleKit(input);
       expect(result.paths).toEqual([
-        join(output, "0000_booking_v1.sql"),
+        join(output, "0000_booking_v2.sql"),
         join(output, "meta/_journal.json"),
       ]);
       expect(await readFile(result.paths[0]!, "utf8")).toBe(await migrationSql(schema));
@@ -80,12 +80,12 @@ describe("Drizzle custom migration export (DEC005: file contract, no drizzle-kit
             idx: 0,
             version: "7",
             when: expect.any(Number),
-            tag: "0000_booking_v1",
+            tag: "0000_booking_v2",
             breakpoints: true,
           },
         ],
       });
-      expect(await readdir(output)).toEqual(["0000_booking_v1.sql", "meta"]);
+      expect(await readdir(output)).toEqual(["0000_booking_v2.sql", "meta"]);
       expect(await readdir(join(output, "meta"))).toEqual(["_journal.json"]);
     },
   );
@@ -107,19 +107,33 @@ describe("Drizzle custom migration export (DEC005: file contract, no drizzle-kit
           idx: 1,
           version: "7",
           when: previous.when + 1,
-          tag: "0001_booking_v1",
+          tag: "0001_booking_v2",
           breakpoints: true,
         },
       ],
     });
-    expect(result.paths[0]).toBe(join(output, "0001_booking_v1.sql"));
+    expect(result.paths[0]).toBe(join(output, "0001_booking_v2.sql"));
     const before = await readFile(result.paths[1]!, "utf8");
     await expect(exportDrizzleKit({ directory: output })).rejects.toMatchObject({
       details: { reason: "export_conflict" },
     });
     expect(await readFile(result.paths[1]!, "utf8")).toBe(before);
   });
-  it.each(["0001_booking", "0001_booking_v2"])(
+  it.each(["0001_booking", "0001_booking_v1"])(
+    "upgrades a %s export without replacing it",
+    async (tag) => {
+      const old = { ...entry, idx: 1, when: 2, tag };
+      await journal({ ...existing, entries: [entry, old] });
+      const result = await exportDrizzleKit({ directory: output });
+      expect(result.paths[0]).toBe(join(output, "0002_booking_v2.sql"));
+      expect(JSON.parse(await readFile(result.paths[1]!, "utf8")).entries).toMatchObject([
+        entry,
+        old,
+        { idx: 2, tag: "0002_booking_v2" },
+      ]);
+    },
+  );
+  it.each(["0001_booking_v2", "0001_booking_v3"])(
     "refuses to overwrite an existing %s export",
     async (tag) => {
       const legacy = { ...entry, idx: 1, when: 2, tag };
@@ -166,7 +180,7 @@ describe("Drizzle custom migration export (DEC005: file contract, no drizzle-kit
     );
     expect(await readdir(scratch)).toEqual([]);
   });
-  it.each(["0000_booking_v1.sql", ".booking-export.lock", "meta/.booking-journal.tmp"])(
+  it.each(["0000_booking_v2.sql", ".booking-export.lock", "meta/.booking-journal.tmp"])(
     "preserves conflicting artifact %s",
     async (name) => {
       await mkdir(join(output, "meta"), { recursive: true });
@@ -175,8 +189,8 @@ describe("Drizzle custom migration export (DEC005: file contract, no drizzle-kit
         code: "ADAPTER_ERROR",
       });
       expect(await readFile(join(output, name), "utf8")).toBe("private existing data");
-      if (name !== "0000_booking_v1.sql")
-        await expect(readFile(join(output, "0000_booking_v1.sql"))).rejects.toMatchObject({
+      if (name !== "0000_booking_v2.sql")
+        await expect(readFile(join(output, "0000_booking_v2.sql"))).rejects.toMatchObject({
           code: "ENOENT",
         });
     },
@@ -194,7 +208,7 @@ describe("Drizzle custom migration export (DEC005: file contract, no drizzle-kit
         await mkdir(output);
         if (location === "meta") await symlink(outside, join(output, "meta"));
         else if (location === "sql")
-          await symlink(join(outside, "sentinel"), join(output, "0000_booking_v1.sql"));
+          await symlink(join(outside, "sentinel"), join(output, "0000_booking_v2.sql"));
         else {
           await mkdir(join(output, "meta"));
           await symlink(join(outside, "sentinel"), join(output, "meta/_journal.json"));
@@ -256,10 +270,10 @@ it("exports through the built CLI without pg, a connection, or shell interpretat
     expect(result.status).toBe(0);
     expect(readFileSync(join(cliScratch, "stdout"), "utf8")).toBe("");
     const diagnostics = readFileSync(join(cliScratch, "stderr"), "utf8");
-    expect(diagnostics).toContain("0000_booking_v1.sql");
+    expect(diagnostics).toContain("0000_booking_v2.sql");
     expect(diagnostics).toContain("_journal.json");
     expect(diagnostics).not.toContain("private-invalid");
-    expect(await readFile(join(destination, "0000_booking_v1.sql"), "utf8")).toBe(
+    expect(await readFile(join(destination, "0000_booking_v2.sql"), "utf8")).toBe(
       await migrationSql("CLI_Custom"),
     );
   } finally {

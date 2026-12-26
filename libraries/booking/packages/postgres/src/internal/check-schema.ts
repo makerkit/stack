@@ -4,6 +4,30 @@ import { checkSchema as checkLedger } from "@makerkit/stack-kit/sql";
 import type { SqlExecutor } from "@makerkit/stack-kit/sql";
 import { migrations } from "../migrations.ts";
 
+/** Both exclusions must use the exact tenant, resource, bounds and active predicate. */
+function exclusion(table: "allocations" | "resource_blocks") {
+  const prefix = table === "allocations" ? "blocked_" : "";
+  const predicate = table === "allocations" ? "blocking" : "(cancelled_at IS NULL)";
+  return `EXISTS (SELECT 1 FROM pg_catalog.pg_constraint con
+           JOIN pg_catalog.pg_class t ON t.oid = con.conrelid
+           JOIN pg_catalog.pg_index i ON i.indexrelid = con.conindid
+           JOIN pg_catalog.pg_class index_class ON index_class.oid = i.indexrelid
+           JOIN pg_catalog.pg_am am ON am.oid = index_class.relam
+           WHERE t.relnamespace = n.oid AND t.relname = '${table}'
+             AND con.conname = '${table}_no_overlap'
+             AND con.contype = 'x' AND con.convalidated AND NOT con.condeferrable
+             AND i.indisvalid AND i.indisready AND i.indimmediate
+             AND am.amname = 'gist' AND i.indnkeyatts = 3
+             AND pg_catalog.pg_get_indexdef(i.indexrelid, 1, true) = 'tenant_id'
+             AND pg_catalog.pg_get_indexdef(i.indexrelid, 2, true) = 'resource_id'
+             AND pg_catalog.pg_get_indexdef(i.indexrelid, 3, true)
+               = 'tstzrange(${prefix}starts_at, ${prefix}ends_at, ''[)''::text)'
+             AND pg_catalog.pg_get_expr(i.indpred, i.indrelid) = '${predicate}'
+             AND ARRAY(SELECT o.oprname FROM unnest(con.conexclop) WITH ORDINALITY spec(op, pos)
+                      JOIN pg_catalog.pg_operator o ON o.oid = spec.op ORDER BY spec.pos)
+               = ARRAY['=', '=', '&&']::name[])`;
+}
+
 function outdated(
   schema: string,
   reason: string,
@@ -12,6 +36,9 @@ function outdated(
   let message = `Booking schema requires migration. Run makerkit-booking migrate --schema ${schema} before starting the application.`;
   if (reason === "allocation_exclusion_missing") {
     message = `Booking schema ${schema} has drifted. Keep booking writes disabled and restore the allocations_no_overlap exclusion constraint using the migration definition, then rerun checkSchema().`;
+  }
+  if (reason === "block_exclusion_missing") {
+    message = `Booking schema ${schema} has drifted. Restore resource_blocks_no_overlap before accepting writes.`;
   }
   if (reason === "event_position_trigger_missing") {
     message = `Booking schema ${schema} has drifted. Restore the event position triggers using the migration definition, then rerun checkSchema().`;
@@ -71,30 +98,21 @@ export async function checkSchema(input: {
   const version = await checkMigrationLedger(executor, schema);
   const latest = { requiredVersion: migrations.migrations.length, actualVersion: version };
 
-  let state: { exclusion_exists?: unknown; event_trigger_exists?: unknown } | undefined;
+  let state:
+    | {
+        exclusion_exists?: unknown;
+        block_exclusion_exists?: unknown;
+        event_trigger_exists?: unknown;
+      }
+    | undefined;
   try {
     const result = await executor.query<{
       exclusion_exists: unknown;
+      block_exclusion_exists: unknown;
       event_trigger_exists: unknown;
     }>(
-      `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint con
-           JOIN pg_catalog.pg_class t ON t.oid = con.conrelid
-           JOIN pg_catalog.pg_index i ON i.indexrelid = con.conindid
-           JOIN pg_catalog.pg_class index_class ON index_class.oid = i.indexrelid
-           JOIN pg_catalog.pg_am am ON am.oid = index_class.relam
-           WHERE t.relnamespace = n.oid AND t.relname = 'allocations'
-             AND con.conname = 'allocations_no_overlap'
-             AND con.contype = 'x' AND con.convalidated AND NOT con.condeferrable
-             AND i.indisvalid AND i.indisready AND i.indimmediate
-             AND am.amname = 'gist' AND i.indnkeyatts = 3
-             AND pg_catalog.pg_get_indexdef(i.indexrelid, 1, true) = 'tenant_id'
-             AND pg_catalog.pg_get_indexdef(i.indexrelid, 2, true) = 'resource_id'
-             AND pg_catalog.pg_get_indexdef(i.indexrelid, 3, true)
-               = 'tstzrange(blocked_starts_at, blocked_ends_at, ''[)''::text)'
-             AND pg_catalog.pg_get_expr(i.indpred, i.indrelid) = 'blocking'
-             AND ARRAY(SELECT o.oprname FROM unnest(con.conexclop) WITH ORDINALITY spec(op, pos)
-                      JOIN pg_catalog.pg_operator o ON o.oid = spec.op ORDER BY spec.pos)
-               = ARRAY['=', '=', '&&']::name[]) AS exclusion_exists,
+      `SELECT ${exclusion("allocations")} AS exclusion_exists,
+         ${exclusion("resource_blocks")} AS block_exclusion_exists,
          EXISTS (SELECT 1 FROM pg_catalog.pg_trigger trigger
            JOIN pg_catalog.pg_class t ON t.oid = trigger.tgrelid
            JOIN pg_catalog.pg_proc fn ON fn.oid = trigger.tgfoid
@@ -122,6 +140,9 @@ export async function checkSchema(input: {
 
   if (state?.exclusion_exists !== true) {
     throw outdated(schema, "allocation_exclusion_missing", latest);
+  }
+  if (state.block_exclusion_exists !== true) {
+    throw outdated(schema, "block_exclusion_missing", latest);
   }
   if (state.event_trigger_exists !== true) {
     throw outdated(schema, "event_position_trigger_missing", latest);

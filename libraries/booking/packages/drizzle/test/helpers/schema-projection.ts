@@ -17,11 +17,12 @@ const dialect = new PgDialect();
 /** SQL-owned objects deliberately absent from the read-only Drizzle metadata. */
 export const sqlOnlyObjects = {
   extensions: ["btree_gist"],
-  constraints: ["allocations.allocations_no_overlap"],
+  constraints: ["allocations.allocations_no_overlap", "resource_blocks.resource_blocks_no_overlap"],
   indexes: [
     "allocations.allocations_no_overlap",
     "allocations.allocations_shared_overlap_idx",
     "bookings.bookings_overlap_idx",
+    "resource_blocks.resource_blocks_no_overlap",
   ],
   tables: ["booking_events_pending"],
   functions: ["assign_event_position", "execute_command", "flush_booking_event"],

@@ -16,7 +16,9 @@ import type {
   Slot,
   ValidateBookingRequestResult,
 } from "@makerkit/booking-core";
-import type { BlockedRange } from "../adapter.ts";
+import { gapWindow } from "./gap-window.ts";
+import { requireBlocks } from "../namespaces/blocks.ts";
+import type { SeatRange } from "./capacity.ts";
 import type { MetadataSchemas } from "../metadata.ts";
 import type { OperationOptions } from "../options.ts";
 import { assertAssignmentCount } from "./assignment-count.ts";
@@ -32,6 +34,10 @@ import { validateOperationOptions } from "./operation-options.ts";
 import { readResource } from "./read-resource.ts";
 import { assertIdentifier, parseField, validationError } from "./validation.ts";
 
+interface OccupiedRange extends SeatRange {
+  bookingId?: string;
+}
+
 interface ResourceSchedule {
   resourceId: string;
   resourceVersion: number;
@@ -40,6 +46,7 @@ interface ResourceSchedule {
 }
 
 export interface SlotContext {
+  gapMinutes?: number;
   manual?: { allowEnded: boolean };
   bookingType: BookingType;
   resources: ResourceSchedule[];
@@ -223,6 +230,7 @@ export function bookingAdmission(
   const admitted = new Set(resourceIds);
   return {
     ...placementDeadline(context, startsAt),
+    ...(context.gapMinutes === undefined ? {} : { gapMinutes: context.gapMinutes }),
     bookingTypeVersion: context.bookingType.version,
     resources: context.resources
       .filter(({ resourceId }) => admitted.has(resourceId))
@@ -254,7 +262,7 @@ export function sameAdmissionVersions(previous: SlotContext, current: SlotContex
 
 export function validateSlotRequest(
   { bookingType, resources, selectOne, seats, manual }: SlotContext,
-  blocked: Map<string, BlockedRange[]>,
+  blocked: Map<string, OccupiedRange[]>,
   startsAt: InstantInput,
   now: string,
   maxRangeDays: number,
@@ -315,13 +323,16 @@ export async function readSlotBlockedRanges<Tx>(
   slotContext: SlotContext,
   input: SlotBlockingInput,
   options?: OperationOptions<Tx>,
-): Promise<Map<string, BlockedRange[]>> {
+): Promise<Map<string, OccupiedRange[]>> {
   options = validateOperationOptions(context, options);
   if (input.excludeBookingId !== undefined) {
     assertIdentifier(input.excludeBookingId, ["excludeBookingId"]);
   }
 
-  const range = getBufferedWindow(slotContext.bookingType, input);
+  const gapMs = (slotContext.gapMinutes ?? 0) * 60_000;
+  if (slotContext.gapMinutes !== undefined) requireBlocks(context);
+  const window = getBufferedWindow(slotContext.bookingType, input);
+  const range = gapWindow(window, gapMs);
   const resourceIds = slotContext.resources
     .filter(({ capacity = 1 }) => capacity >= slotContext.seats)
     .map(({ resourceId }) => resourceId);
@@ -335,16 +346,50 @@ export async function readSlotBlockedRanges<Tx>(
     options,
   );
 
-  // Preserve each resource's stored buffers and exclude only the booking being moved.
-  const byResource = new Map<string, BlockedRange[]>();
-  for (const range of blocked) {
-    if (range.bookingId === input.excludeBookingId) continue;
+  // Only booking neighbours need a gap. Clip the expanded intervals to the query
+  // window so an allocation far outside the calendar cannot overflow a time bound.
+  const byResource = new Map<string, OccupiedRange[]>();
+  function append(resourceId: string, interval: OccupiedRange) {
+    const ranges = byResource.get(resourceId) ?? [];
+    if (ranges.length >= budget) throw validationError("busy_ranges_too_large", ranges.length + 1);
+    ranges.push(interval);
+    byResource.set(resourceId, ranges);
+  }
 
-    const resourceRanges = byResource.get(range.resourceId);
-    if (resourceRanges === undefined) {
-      byResource.set(range.resourceId, [range]);
-    } else {
-      resourceRanges.push(range);
+  for (const allocation of blocked) {
+    if (allocation.bookingId === input.excludeBookingId) continue;
+    append(
+      allocation.resourceId,
+      gapMs === 0
+        ? allocation
+        : {
+            bookingId: allocation.bookingId,
+            startMs: Math.max(window.startMs, allocation.startMs - gapMs),
+            endMs: Math.min(window.endMs, allocation.endMs + gapMs),
+          },
+    );
+  }
+
+  if (context.adapter.blocks) {
+    const capacities = new Map(
+      slotContext.resources.map(({ resourceId, capacity = 1 }) => [resourceId, capacity]),
+    );
+    const { blocks } = await context.adapter.blocks.read(
+      {
+        tenantId,
+        resourceIds,
+        range: { startsAt: fromEpochMs(window.startMs), endsAt: fromEpochMs(window.endMs) },
+        limit: budget * resourceIds.length + 1,
+        includeReason: false,
+      },
+      options,
+    );
+    for (const block of blocks) {
+      append(block.resourceId, {
+        startMs: toEpochMs(block.startsAt),
+        endMs: block.endsAt === null ? window.endMs : toEpochMs(block.endsAt),
+        seats: capacities.get(block.resourceId)!,
+      });
     }
   }
 

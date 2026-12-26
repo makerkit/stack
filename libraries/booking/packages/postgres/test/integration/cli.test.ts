@@ -60,8 +60,8 @@ describe("packaged CLI on PostgreSQL 14/16/18", () => {
         try {
           const first = execute(argv, options.env);
           expect(first.stdout).toBe("");
-          expect(first.stderr).toContain("applied 1 migration(s)");
-          expect(await checkSchema({ client, schema })).toEqual({ version: 1 });
+          expect(first.stderr).toContain("applied 2 migration(s)");
+          expect(await checkSchema({ client, schema })).toEqual({ version: 2 });
           const before = (
             await client.query(`SELECT * FROM ${quoteIdent(schema)}.schema_migrations`)
           ).rows;

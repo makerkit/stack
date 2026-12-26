@@ -108,7 +108,12 @@ test("incompatible draft and route IDs stop the preview upgrade before tables mo
       [],
     );
     await expect(upgrade()).rejects.toThrow("Incompatible preview ID");
-    await executor.query("UPDATE makerkit_inbox_inbound SET event_id='event'", []);
+    // Supplementary characters use two UTF-16 units each. Check both sides of the limit.
+    const atLimit = "😀".repeat(127) + "x";
+    const update = "UPDATE makerkit_inbox_inbound SET event_id = $1";
+    await executor.query(update, [atLimit + "x"]);
+    await expect(upgrade()).rejects.toThrow("Incompatible preview ID");
+    await executor.query(update, [atLimit]);
     await upgrade();
     expect((await executor.query("SELECT id FROM shared_inbox.draft", [])).rows).toEqual([
       { id: "d" },

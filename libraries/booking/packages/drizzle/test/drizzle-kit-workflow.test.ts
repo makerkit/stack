@@ -31,22 +31,23 @@ describe("US010 safe drizzle-kit generation (EC021)", () => {
         );
 
         await workflow.exportBooking(schema);
-        const bookingSql = await workflow.readSql("0001_booking_v1.sql");
+        const bookingSql = await workflow.readSql("0001_booking_v2.sql");
         expect(bookingSql).toContain("allocations_no_overlap");
+        expect(bookingSql).toContain("resource_blocks");
         expect(bookingSql).toContain(`"${schema}"`);
 
         await workflow.useSchema("app-v2");
         await workflow.kit("generate");
         const files = await workflow.sqlFiles();
         const later = files.find(
-          (name) => !baseline.includes(name) && name !== "0001_booking_v1.sql",
+          (name) => !baseline.includes(name) && name !== "0001_booking_v2.sql",
         );
         expect(files).toHaveLength(3);
         expect(later).toBeDefined();
         expect(await workflow.readSql(later!)).toMatch(
           /^ALTER TABLE "us010_notes" ADD COLUMN "label" text;\s*$/,
         );
-        expect(await workflow.readSql("0001_booking_v1.sql")).toBe(bookingSql);
+        expect(await workflow.readSql("0001_booking_v2.sql")).toBe(bookingSql);
 
         const artifacts = await readMigrationArtifacts(workflow.migrations);
         await workflow.kit("generate");

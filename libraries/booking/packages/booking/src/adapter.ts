@@ -15,6 +15,34 @@ import type {
   TimeZone,
 } from "@makerkit/booking-core";
 
+import type { ResourceBlock } from "./namespaces/blocks.ts";
+
+export type BlockCommand = {
+  tenantId: string;
+  idempotency: CommandIdempotency | null;
+} & ({ type: "block.create"; block: ResourceBlock } | { type: "block.cancel"; id: string });
+
+export type BlockResult =
+  | { ok: true; block: ResourceBlock }
+  | CommandFailure
+  | { ok: false; reason: "idempotency_clock_skew" };
+
+export interface BlockQuery {
+  tenantId: string;
+  resourceIds: string[];
+  range: Interval;
+  limit: number;
+  after?: { startsAt: Instant; id: string };
+  includeReason: boolean;
+}
+
+/** Read active overlaps in (startsAt, bytewise id) order. Serialize writes with booking admissions.
+ * Implementing this extension requires enforcing blocks on all writes and admission.gapMinutes. */
+export interface BlockStore<Tx> {
+  read(input: BlockQuery, options?: { transaction?: Tx }): Promise<{ blocks: ResourceBlock[] }>;
+  write(command: BlockCommand, options?: { transaction?: Tx }): Promise<BlockResult>;
+}
+
 export type { IntervalMs } from "@makerkit/booking-core";
 // Canonical parsers adapters use to decode stored values into the public output formats.
 export {
@@ -42,6 +70,8 @@ export interface IdempotencyRecord {
   key: string;
   requestHash: string;
   bookingId: string | null;
+  /** Present on resource closure claims, which have no booking ID. */
+  blockId?: string;
   expiresAt: Instant;
 }
 
@@ -170,6 +200,8 @@ export interface CommandIdempotency {
  * Honor an existing idempotency replay first. Return version_mismatch if the configuration changed.
  */
 interface BookingAdmission {
+  /** Transient, once-per-pair spacing. Never persist it on an allocation. */
+  gapMinutes?: number;
   bookingTypeVersion: number;
   /** Last instant at which minimum notice is met, inclusive. */
   noticeThrough?: Instant;
@@ -446,6 +478,8 @@ export type CommandResult = CommandSuccess | CommandFailure;
 export interface BookingAdapter<in out Tx = never> {
   readonly id: string;
   readonly contractVersion: 1;
+  /** Optional adapter extension for resource closures and atomic gap checks. */
+  readonly blocks?: BlockStore<Tx>;
   readonly capabilities: {
     /** Supports round-robin configuration and atomic, replay-safe host selection. */
     readonly roundRobin?: true;

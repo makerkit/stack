@@ -73,11 +73,16 @@ test("preview IDs and message keys must remain usable after upgrading", async ()
       [],
     );
     await expect(upgrade()).rejects.toThrow("Incompatible preview ID");
-    await executor.query("UPDATE makerkit_conversation_message SET request_key='retry'", []);
+    // Supplementary characters use two UTF-16 units each. Check both sides of the limit.
+    const atLimit = "😀".repeat(127) + "x";
+    const update = "UPDATE makerkit_conversation_message SET request_key = $1";
+    await executor.query(update, [atLimit + "x"]);
+    await expect(upgrade()).rejects.toThrow("Incompatible preview ID");
+    await executor.query(update, [atLimit]);
     await upgrade();
     expect(
       (await executor.query("SELECT request_key FROM conversations.message", [])).rows,
-    ).toEqual([{ request_key: "retry" }]);
+    ).toEqual([{ request_key: atLimit }]);
   } finally {
     await database.close();
   }

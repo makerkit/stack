@@ -380,7 +380,11 @@ export function encodeCommand(input: BookingCommand): string {
       (command.type === "bookingType.upsert" &&
         command.bookingType.bookingLimits?.timeZone !== undefined);
     let v = 1;
-    if (zonedLimits) {
+    if ("admission" in command && command.admission?.gapMinutes !== undefined) {
+      const gap = command.admission.gapMinutes;
+      if (!Number.isInteger(gap) || gap < 0 || gap > 2147483647) throw invalid("command_invalid");
+      v = 13;
+    } else if (zonedLimits) {
       v = 12;
     } else if (
       (command.type === "schedule.delete" && command.expectedVersion !== undefined) ||
