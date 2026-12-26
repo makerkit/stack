@@ -38,16 +38,20 @@ describe("rendered installation SQL (renderSql) on PostgreSQL 14/16/18", () => {
     });
   });
 
-  it("rolls the command and its single ledger entry back with the caller transaction", async () => {
+  it("rolls the command and both ledger entries back with the caller transaction", async () => {
     await withSchemas(async (client, schema) => {
       const s = quoteIdent(schema);
       const script = await migrationSql(schema);
       await client.query("BEGIN");
       await client.query(script);
-      expect(await checkSchema({ client, schema })).toEqual({ version: 1 });
-      expect((await client.query(`SELECT version, name FROM ${s}.schema_migrations`)).rows).toEqual(
-        [{ version: 1, name: "0001_init.sql" }],
-      );
+      expect(await checkSchema({ client, schema })).toEqual({ version: 2 });
+      expect(
+        (await client.query(`SELECT version, name FROM ${s}.schema_migrations ORDER BY version`))
+          .rows,
+      ).toEqual([
+        { version: 1, name: "0001_init.sql" },
+        { version: 2, name: "0002_resource_blocks.sql" },
+      ]);
       await client.query("ROLLBACK");
       const result = await client.query(
         `SELECT to_regprocedure('${s}.execute_command(jsonb)') AS command,
@@ -73,7 +77,7 @@ describe("rendered installation SQL (renderSql) on PostgreSQL 14/16/18", () => {
         await client.query("INSERT INTO caller_marker VALUES (1)");
         await client.query("COMMIT");
         expect((await migrate({ client, schema })).applied).toEqual([]);
-        expect((await migrate({ client, schema: comparison })).applied).toHaveLength(1);
+        expect((await migrate({ client, schema: comparison })).applied).toHaveLength(2);
         expect(await catalogSnapshot(client, schema)).toBe(
           await catalogSnapshot(client, comparison),
         );
@@ -94,7 +98,7 @@ describe("rendered installation SQL (renderSql) on PostgreSQL 14/16/18", () => {
   it.each([
     ["checksum = repeat('0', 64)", "MIGRATION_CHECKSUM_MISMATCH"],
     ["name = 'edited'", "MIGRATION_HISTORY_INVALID"],
-    ["version = 2", "MIGRATION_HISTORY_INVALID"],
+    ["version = 3", "MIGRATION_HISTORY_INVALID"],
   ])("rejects changed history (%s), aborting the encompassing transaction", async (edit, code) => {
     await withSchemas(async (client, schema) => {
       await migrate({ client, schema });
@@ -130,7 +134,7 @@ describe("rendered installation SQL (renderSql) on PostgreSQL 14/16/18", () => {
         } else {
           await migrate({ client, schema });
           await client.query(
-            `INSERT INTO ${s}.schema_migrations (namespace, version, name, checksum) SELECT namespace, 2, 'future.sql', checksum FROM ${s}.schema_migrations WHERE version = 1`,
+            `INSERT INTO ${s}.schema_migrations (namespace, version, name, checksum) SELECT namespace, 3, 'future.sql', checksum FROM ${s}.schema_migrations WHERE version = 1`,
           );
         }
         const before = await catalogSnapshot(client, schema);

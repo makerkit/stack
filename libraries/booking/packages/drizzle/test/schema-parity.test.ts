@@ -26,7 +26,7 @@ function expectParity(tables: PgTable[], schemaName = "booking") {
 
 describe("US006 / EC020 reviewed SQL schema parity (ADR-0016)", () => {
   it("compares every default table export, column and representable SQL object", () => {
-    expect(exportedTables).toHaveLength(14);
+    expect(exportedTables).toHaveLength(15);
     expectParity(exportedTables);
   });
 

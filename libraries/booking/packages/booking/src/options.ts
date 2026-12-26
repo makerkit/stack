@@ -26,6 +26,8 @@ export type ScheduleInput = Pick<Schedule, "timeZone" | "rules"> & {
 
 /** Host-supplied rules for one evaluation. A schedule map must cover every candidate resource ID. */
 export type SchedulingPolicy = {
+  /** Minimum free minutes between buffered bookings, evaluated only for this scheduled call. */
+  gapMinutes?: number;
   /** Replaces the type's duration or the booked duration on a move. Limited to 366 days. */
   durationMinutes?: number;
 } & (
@@ -41,7 +43,12 @@ export type PlacementOptions<Tx = never> = OperationOptions<Tx> &
         placement: "manual";
         /** Permit a visit that has already ended. A move also requires allowStarted: true. */
         allowEnded?: boolean;
-        policy?: { durationMinutes?: number; schedule?: never; schedules?: never };
+        policy?: {
+          durationMinutes?: number;
+          gapMinutes?: never;
+          schedule?: never;
+          schedules?: never;
+        };
       }
   );
 

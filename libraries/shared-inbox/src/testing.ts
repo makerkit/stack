@@ -9,7 +9,7 @@ import { migrate } from "@makerkit/stack-kit/sql";
 import type { TransactionalSqlExecutor } from "@makerkit/stack-kit/sql";
 import { createTestDatabase } from "@makerkit/stack-kit/testing";
 import { createSharedInbox } from "./index.ts";
-import type { InboxScope, SharedInboxOptions, SharedInboxService } from "./index.ts";
+import type { OutboundReply, SharedInboxOptions, SharedInboxService } from "./index.ts";
 import { postgresSharedInboxStore, sharedInboxMigrations } from "./postgres.ts";
 
 export type TestSharedInboxOptions = {
@@ -18,6 +18,9 @@ export type TestSharedInboxOptions = {
   /** Conversations authorization. Defaults to `staff` for every actor. */
   authorizeConversation?: ConversationsOptions["authorize"];
   approvals?: SharedInboxOptions["approvals"];
+  managedDeliveries?: boolean;
+  deliveryLeaseMs?: number;
+  isOutboundReply?: SharedInboxOptions["isOutboundReply"];
   clock?: Clock;
   /** Defaults to `shared_inbox`. */
   schema?: string;
@@ -30,7 +33,7 @@ export type TestSharedInbox = {
   inbox: SharedInboxService;
   conversations: ConversationsService;
   /** Every reply handed to `enqueueReply`, in order, including any whose command rolled back. */
-  replies: (InboxScope & { messageId: string })[];
+  replies: Omit<OutboundReply, "tx">[];
   executor: TransactionalSqlExecutor;
   close(): Promise<void>;
 };
@@ -57,29 +60,38 @@ export async function createTestSharedInbox(
       ),
       ...(schema === undefined ? {} : { schema }),
     });
+
+    const conversations = createConversations({
+      store: postgresConversationsStore(
+        executor,
+        conversationsSchema === undefined ? {} : { schema: conversationsSchema },
+      ),
+      authorize: options.authorizeConversation ?? (() => "staff"),
+      ...(clock === undefined ? {} : { clock }),
+    });
+    const replies: TestSharedInbox["replies"] = [];
+    const inbox = createSharedInbox({
+      conversations,
+      store: postgresSharedInboxStore(executor, {
+        ...(schema === undefined ? {} : { schema }),
+        managedDeliveries: options.managedDeliveries ?? false,
+      }),
+      ...(options.deliveryLeaseMs === undefined
+        ? {}
+        : { deliveryLeaseMs: options.deliveryLeaseMs }),
+      ...(options.isOutboundReply === undefined
+        ? {}
+        : { isOutboundReply: options.isOutboundReply }),
+      authorize: options.authorize ?? (() => true),
+      enqueueReply: async ({ tx: _tx, ...reply }) => {
+        replies.push(reply);
+      },
+      ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
+      ...(clock === undefined ? {} : { clock }),
+    });
+    return { inbox, conversations, replies, executor, close: () => database.close() };
   } catch (error) {
     await database.close();
     throw error;
   }
-
-  const conversations = createConversations({
-    store: postgresConversationsStore(
-      executor,
-      conversationsSchema === undefined ? {} : { schema: conversationsSchema },
-    ),
-    authorize: options.authorizeConversation ?? (() => "staff"),
-    ...(clock === undefined ? {} : { clock }),
-  });
-  const replies: TestSharedInbox["replies"] = [];
-  const inbox = createSharedInbox({
-    conversations,
-    store: postgresSharedInboxStore(executor, schema === undefined ? {} : { schema }),
-    authorize: options.authorize ?? (() => true),
-    enqueueReply: async ({ tx: _tx, ...reply }) => {
-      replies.push(reply);
-    },
-    ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
-    ...(clock === undefined ? {} : { clock }),
-  });
-  return { inbox, conversations, replies, executor, close: () => database.close() };
 }

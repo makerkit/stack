@@ -159,11 +159,17 @@ async function listUpcoming(db: NodePgDatabase, tenantId: string, from: string) 
 }
 ```
 
-The entry exports `resources`, `schedules`, `scheduleRules`, `scheduleOverrides`,
+The entry exports `resources`, `resourceBlocks`, `schedules`, `scheduleRules`, `scheduleOverrides`,
 `bookingTypes`, `bookingTypeAssignments`, `bookings`, `allocations`, `attendees`,
 `bookingEvents`, `idempotencyKeys`, `schemaMigrations`, `bookingEventHeads` and
 `bookingWebhookCursors` for the default `booking` schema. For a custom schema,
 `createBookingSchema({ schema })` returns the same tables.
+
+Apply Booking migration 2 before using this release. Direct reads of `resourceBlocks`
+include private reasons and cancelled closures. Prefer `client.blocks.list` for a
+calendar that only needs active intervals. To create or release a closure inside
+a Drizzle transaction, pass `{ transaction: tx }` to `client.staff().blocks.create`
+or `client.staff().blocks.cancel` after authorizing staff.
 
 A hold stops reserving its slot at `holdExpiresAt`, but its row reads `held` until
 `maintenance.expireHolds()` records the expiry. Treat a `held` booking whose

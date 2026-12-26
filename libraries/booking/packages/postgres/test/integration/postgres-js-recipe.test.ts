@@ -17,7 +17,7 @@ it("postgres.js binds values and joins commands and reads to an exclusive caller
     const adapter = postgresAdapter(executor);
     try {
       await seedDriverReferences(executor);
-      expect(await adapter.checkSchema()).toEqual({ version: 1 });
+      expect(await adapter.checkSchema()).toEqual({ version: 2 });
       expect(
         (await executor.query<{ value: string }>("SELECT $1::text AS value", ["'; $1"])).rows,
       ).toEqual([{ value: "'; $1" }]);

@@ -1,3 +1,4 @@
+import { resourceBlocksSource } from "./internal/resource-blocks-source.ts";
 import { defineMigrations } from "@makerkit/stack-kit/sql";
 import { migrationSource } from "./internal/migration-source.ts";
 import { defaultSchema } from "./internal/schema-name.ts";
@@ -15,5 +16,8 @@ export const migrations = defineMigrations({
   namespace: "core",
   defaultSchema,
   placeholder: "__BOOKING_SCHEMA__",
-  migrations: [{ version: 1, name: "0001_init.sql", sql: migrationSource }],
+  migrations: [
+    { version: 1, name: "0001_init.sql", sql: migrationSource },
+    { version: 2, name: "0002_resource_blocks.sql", sql: resourceBlocksSource },
+  ],
 });

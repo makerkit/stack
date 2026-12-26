@@ -27,6 +27,8 @@ export type SharedInboxErrorCode =
   | "NOT_FOUND"
   /** The SDK's review policy refused: a draft's author may not approve or reject it. */
   | "FORBIDDEN"
+  /** A provider reference is already bound or the reply already has a delivery. */
+  | "CONFLICT"
   /** A write ran outside READ COMMITTED, so its lock-then-authorize check would read stale rows. */
   | "UNSUPPORTED_ISOLATION";
 
@@ -82,4 +84,11 @@ export function rethrowIsolation(error: unknown): never {
     });
   }
   throw error;
+}
+
+export function deliveryConflict(): SharedInboxError {
+  return new SharedInboxError(
+    "CONFLICT",
+    "The reply or provider reference already has a delivery.",
+  );
 }

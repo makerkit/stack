@@ -9,6 +9,7 @@ import { getWorkerDatabaseUrl, withClient } from "@makerkit/booking-testing/inte
 import { drizzle } from "drizzle-orm/node-postgres";
 import { describe, expect, inject, it, vi } from "vite-plus/test";
 import { drizzleAdapter } from "../../src/index.ts";
+import { createBookingSchema } from "../../src/schema.ts";
 
 const instant = "2026-11-01T05:30:00.123Z";
 const command: BookingCommand = {
@@ -59,7 +60,7 @@ describe("US008 public factory with PostgreSQL", () => {
           const getter = vi.fn(() => db);
           const adapter = drizzleAdapter(getter, { schema });
           expect(getter).not.toHaveBeenCalled();
-          await expect(adapter.checkSchema()).resolves.toEqual({ version: 1 });
+          await expect(adapter.checkSchema()).resolves.toEqual({ version: 2 });
           expect(getter).toHaveBeenCalledTimes(1);
 
           await db.transaction(async (tx) => {
@@ -177,6 +178,64 @@ describe("US008 public factory with PostgreSQL", () => {
     });
   });
 
+  it("binds block reads and writes to a native transaction and checks gaps after cancellation", async () => {
+    const url = await getWorkerDatabaseUrl(inject);
+    const schema = "Clinic_Closures";
+    await withPool(url, async (pool, connection) => {
+      await migrate({ executor: fromPg(connection), migrations, schema });
+      try {
+        const db = drizzle(pool);
+        const clock = { now: () => new Date("2099-01-02T08:00:00Z") };
+        const adapter = drizzleAdapter(db, { schema, clock });
+        const service = createBooking({ adapter, clock }).forTenant("clinic");
+        const staff = service.staff();
+        const type = await createVisit(service);
+        const resourceId = type.assignments[0]!.resourceId;
+        const startsAt = "2099-01-02T09:30:00.000Z";
+        const request = { bookingTypeId: type.id, startsAt };
+        const range = { from: startsAt, to: "2099-01-02T11:00:00Z" };
+        const input = {
+          resourceId,
+          startsAt,
+          endsAt: null,
+          reason: "Repairs",
+          idempotencyKey: "repairs",
+        };
+        const rollback = new Error("cancel draft");
+        await expect(
+          db.transaction(async (transaction) => {
+            const block = await staff.blocks.create(input, { transaction });
+            const visible = await staff.blocks.list({ resourceId, range }, { transaction });
+            expect(visible.items).toEqual([block]);
+            expect((await service.blocks.list({ resourceId, range })).items).toEqual([]);
+            expect((await service.availability.check(request, { transaction })).available).toBe(
+              false,
+            );
+            throw rollback;
+          }),
+        ).rejects.toBe(rollback);
+        expect((await service.availability.check(request)).available).toBe(true);
+
+        const block = await staff.blocks.create(input);
+        const { resourceBlocks, idempotencyKeys } = createBookingSchema({ schema });
+        expect(await db.select().from(resourceBlocks)).toMatchObject([
+          { tenantId: "clinic", id: block.id, resourceId, reason: "Repairs", endsAt: null },
+        ]);
+        expect(await db.select().from(idempotencyKeys)).toMatchObject([
+          { tenantId: "clinic", blockId: block.id, bookingId: null },
+        ]);
+        const options = { policy: { gapMinutes: 10 } };
+        await staff.bookings.create({ ...request, startsAt: "2099-01-02T09:00:00Z" }, options);
+        await service.transaction((tx) => tx.staff().blocks.cancel({ id: block.id }));
+        expect((await service.blocks.list({ resourceId, range })).items).toEqual([]);
+        expect((await staff.availability.check(request, options)).available).toBe(false);
+        expect((await service.bookings.create(request)).startsAt).toBe(startsAt);
+      } finally {
+        await connection.query('DROP SCHEMA "Clinic_Closures" CASCADE');
+      }
+    });
+  });
+
   it("reads timed holds and sweeps with the same Drizzle transaction", async () => {
     const url = await getWorkerDatabaseUrl(inject);
     const schema = "Drizzle_Holds";
@@ -217,7 +276,7 @@ describe("US008 public factory with PostgreSQL", () => {
       const adapter = drizzleAdapter(drizzle(pool), { schema: "us008_missing" });
       await expect(adapter.checkSchema()).rejects.toMatchObject({
         code: "SCHEMA_OUTDATED",
-        details: { reason: "schema_missing", requiredVersion: 1 },
+        details: { reason: "schema_missing", requiredVersion: 2 },
       });
     });
   });

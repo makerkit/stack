@@ -17,7 +17,7 @@ This README covers the database side: migrations, drivers, transactions, the
 adapter-level contract and privileges.
 
 The adapter runs on any `@makerkit/stack-kit` SQL executor, implements
-contract version 1, identifies itself as `postgres`, and requires schema version **1**.
+contract version 1, identifies itself as `postgres`, and requires schema version **2**.
 Construction is synchronous and performs no I/O. Run migrations during deployment,
 then check compatibility at application startup.
 
@@ -135,8 +135,12 @@ Pass `schema` to `plan`, `migrate` or `renderSql` for a custom schema.
 | `renderSql({ migrations })`         | None.                                                                                                        | The complete script as a string.                                                                               |
 | `adapter.checkSchema()`             | Reads only. Validates the ledger with the same rules, then the constraints and triggers that writes rely on. | `{ version }`.                                                                                                 |
 
-Fresh installs apply `0001_init.sql` in one transaction. The `core` ledger in
-`<schema>.schema_migrations` records one SHA-256 checksum before schema substitution.
+Fresh installs apply `0001_init.sql` and `0002_resource_blocks.sql` in one transaction.
+An existing release installation applies only pending migrations. The `core` ledger in
+`<schema>.schema_migrations` records one SHA-256 checksum per migration before schema substitution.
+Grant the server access to `resource_blocks` together with the migration. The upgraded
+command checks closures for legacy writers too. Keep the grants and schema on rollback
+and remember that older readers cannot preview closures.
 Rerunning the installer is a no-op. Startup checks accept newer well-formed history
 during a rolling deploy. A schema installed by a pre-release build records a different
 checksum and is refused with `MIGRATION_CHECKSUM_MISMATCH`: install into a fresh schema.
@@ -165,7 +169,7 @@ also carries `requiredVersion` and `actualVersion`.
 | Code              | `details.reason`                                           | Meaning                                                                                                                     |
 | ----------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `SCHEMA_OUTDATED` | `schema_missing`, `ledger_missing`, `migrations_pending`   | The database needs migrations. Run `makerkit-booking migrate`, then rerun `checkSchema()`.                                  |
-| `SCHEMA_OUTDATED` | `allocation_exclusion_missing`                             | The schema drifted despite its migration history. See the recovery steps below.                                             |
+| `SCHEMA_OUTDATED` | `allocation_exclusion_missing`, `block_exclusion_missing`  | The schema drifted despite its migration history. See the recovery steps below.                                             |
 | `SCHEMA_OUTDATED` | `event_position_trigger_missing`                           | The event position triggers are missing or altered. Restore them from the migration definition, then rerun `checkSchema()`. |
 | `ADAPTER_ERROR`   | `migration_checksum_mismatch`, `migration_history_invalid` | The ledger disagrees with this package. `details.value` names the migration as `core/N`.                                    |
 | `ADAPTER_ERROR`   | `schema_check_failed`                                      | The check could not read the ledger or the catalogs.                                                                        |
@@ -182,10 +186,10 @@ also carries `requiredVersion` and `actualVersion`.
 
 What to do:
 
-- **`allocation_exclusion_missing`.** Keep booking writes disabled. Compare
+- **`allocation_exclusion_missing` or `block_exclusion_missing`.** Keep booking writes disabled. Compare
   against a known-good schema, reconcile any conflicting allocations, and have a
   database administrator restore the exclusion constraint. Obtain the
-  `allocations_no_overlap` definition from `makerkit-booking sql --schema <name>`
+  `allocations_no_overlap` or `resource_blocks_no_overlap` definition from `makerkit-booking sql --schema <name>`
   using the deployed version. Have the administrator compare the restored keys,
   operator classes, and predicate with the known-good definition, then rerun
   `checkSchema()` before re-enabling writes. A current ledger makes `migrate` a no-op.
@@ -284,6 +288,11 @@ rechecked after a lock wait depends on the executor:
   executor for a post-lock clock check or omit the adapter clock to use database time.
   With [`allowEnded: true`](../booking/README.md#record-a-visit-after-it-ends) there is no
   end cutoff to recheck. Approval deadlines still need transaction support.
+
+Block creation checks live holds under the resource lock. PostgreSQL uses the database
+clock after acquiring the lock, or the injected time sampled at command dispatch.
+If a hold expires during a wait with an injected clock, retry the refused closure.
+Block results always use UTC milliseconds regardless of the session time zone.
 
 A clock without `now()`, or whose `now()` returns no valid `Date`, fails with
 `VALIDATION_FAILED` reason `invalid_clock`.
@@ -603,6 +612,12 @@ The service passes `expectedVersion` on schedule deletion. A mismatch returns
 `admission.noticeThrough` inclusively and `originalStartsAt` exclusively after replay
 lookup. Missed cutoffs return `min_notice` and `booking_started` respectively.
 
+The `adapter.blocks` extension reads active overlaps and writes `block.create` or `block.cancel`.
+Command wire version 13 covers block writes and `admission.gapMinutes`. Resource
+locks and row versions serialize block and booking admissions. A stale snapshot at
+repeatable read aborts instead of admitting conflicting work. The gap is transient.
+Transactions and idempotency claims have the same scope as booking writes.
+
 Configuration upserts accept optional `expectedVersion`; stale versions fail
 atomically. `expectedVersion: 0` makes upserts insert-only; positive values guard
 an existing version. `schedule.upsert` can also set `defaultForResourceId`
@@ -752,6 +767,7 @@ GRANT USAGE ON SCHEMA booking TO booking_server;
 GRANT EXECUTE ON FUNCTION booking.execute_command(jsonb) TO booking_server;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   booking.resources,
+  booking.resource_blocks,
   booking.schedules,
   booking.schedule_rules,
   booking.schedule_overrides,

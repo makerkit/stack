@@ -1,3 +1,5 @@
+import { createBlockReader, createStaffBlocks } from "./namespaces/blocks.ts";
+import type { BlocksNamespace, StaffBlocksNamespace } from "./namespaces/blocks.ts";
 import { runHookJobs } from "./internal/booking-hooks.ts";
 import type { HookJob } from "./internal/booking-hooks.ts";
 import type { BookingHooks } from "./hooks.ts";
@@ -35,7 +37,7 @@ export interface BookingConfig<in out Tx = never, S extends MetadataSchemas = Me
   adapter: BookingAdapter<Tx>;
   /** Service clock, such as `fakeClock()` from `@makerkit/stack-kit/testing`. Defaults to the system clock. */
   clock?: Clock;
-  /** Defaults to UUIDv7 with res/sch/btyp/bk/evt prefixes and operation time.
+  /** Defaults to UUIDv7 with res/sch/btyp/bk/evt/blk prefixes and operation time.
    * A custom generator must never reuse an ID, even after deletion. */
   generateId?: (prefix: string) => string;
   /** Optional service guards. */
@@ -61,9 +63,11 @@ export interface BookingClient<
    * Call after staff authorization. Construct the options on the server.
    */
   staff(): {
+    blocks: StaffBlocksNamespace<Tx>;
     availability: AvailabilityNamespace<Tx, true>;
     bookings: BookingsNamespace<Tx, MIn, MOut, true>;
   };
+  blocks: BlocksNamespace<Tx>;
   resources: ResourcesNamespace<Tx>;
   schedules: SchedulesNamespace<Tx>;
   bookingTypes: BookingTypesNamespace<Tx>;
@@ -136,6 +140,7 @@ export function createBooking<Tx = never, S extends MetadataSchemas = EmptyMetad
       staff() {
         const staff = { ...service, staffScheduling: true as const };
         return {
+          blocks: createStaffBlocks(staff, tenantId),
           availability: createAvailabilityNamespace(staff, tenantId),
           bookings: createBookingsNamespace<Tx, BookingMetadataInput<S>, BookingMetadataOutput<S>>(
             staff,
@@ -143,6 +148,7 @@ export function createBooking<Tx = never, S extends MetadataSchemas = EmptyMetad
           ),
         };
       },
+      blocks: createBlockReader(service, tenantId),
       resources: createResourcesNamespace(service, tenantId),
       schedules: createSchedulesNamespace(service, tenantId),
       bookingTypes: createBookingTypesNamespace<Tx>(service, tenantId),

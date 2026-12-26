@@ -59,7 +59,7 @@ describe("public postgres adapter transaction composition", () => {
 
   it("reads command writes before commit in the same library-owned transaction", async () => {
     await fixture(async (adapter) => {
-      expect(await adapter.checkSchema()).toEqual({ version: 1 });
+      expect(await adapter.checkSchema()).toEqual({ version: 2 });
       await adapter.transaction!(async (transaction) => {
         expect(await adapter.execute(command, { transaction })).toMatchObject({
           ok: true,

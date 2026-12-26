@@ -17,7 +17,10 @@ function decodeClaim(value: unknown): IdempotencyRecord {
       details: { reason: "idempotency_hash_version_unsupported", value: "idempotency" },
     });
   }
-  if (typeof row.booking_id !== "string" || row.booking_id.length === 0) {
+  const blockClaim = row.scope === "blocks.create" || row.scope === "blocks.cancel";
+  const target = blockClaim ? row.block_id : row.booking_id;
+  const other = blockClaim ? row.booking_id : row.block_id;
+  if (typeof target !== "string" || target.length === 0 || other != null) {
     throw new BookingError("ADAPTER_ERROR", "Invalid idempotency claim state.", {
       details: { reason: "idempotency_state_invalid", value: "idempotency" },
     });
@@ -26,7 +29,8 @@ function decodeClaim(value: unknown): IdempotencyRecord {
     scope: decodeString(row.scope, "scope"),
     key: decodeString(row.key, "key"),
     requestHash: decodeString(row.request_hash, "request_hash"),
-    bookingId: row.booking_id,
+    bookingId: blockClaim ? null : target,
+    ...(blockClaim ? { blockId: target } : {}),
     expiresAt: decodeTimestamp(row.expires_at, "expires_at"),
   };
 }
@@ -58,6 +62,7 @@ export function createIdempotencyReads(
             "request_hash",
             "hash_version",
             "booking_id",
+            "block_id",
             timestampProjection("expires_at").as("expires_at"),
           ])
           .where("scope", "=", input.scope)

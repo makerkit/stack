@@ -77,6 +77,32 @@ These rules apply to resources, schedules and booking types alike. Creates are i
 
 `defaultScheduleId: null` clears a resource default, unless an active booking type uses it through an assignment without its own schedule: that throws `VALIDATION_FAILED/schedule_required` with path `["defaultScheduleId"]`, checked again inside the write. Booking type writes check the same rule from the other side: an active assignment without its own schedule needs its resource's default, or `create`/`update` throw `schedule_required` with path `["assignments", index, "scheduleId"]`.
 
+## Resource blocks
+
+After authorizing the staff member in your app, use `tenant.staff().blocks` to reserve an entire resource. The interval is half-open and may exceed 366 days. Supply `endsAt: null` for an indefinite closure. For a full local day, convert consecutive local midnights to instants in the resource's time zone.
+
+```ts
+const closures = tenant.staff().blocks;
+const lunch = await closures.create({
+  resourceId: resource.id,
+  startsAt: visitDate + "T12:00:00Z",
+  endsAt: visitDate + "T13:00:00Z",
+  reason: "Lunch",
+  idempotencyKey: "lunch/" + visitDate,
+});
+const timeOff = await tenant.blocks.list({
+  resourceId: resource.id,
+  range: { from: nextMonday, to: followingDay },
+});
+await closures.cancel({ id: lunch.id });
+```
+
+Every placement respects blocks, including manual visits. Booking refuses a closure with `SLOT_UNAVAILABLE` if it overlaps another active closure, a buffered booking, a pending approval or a live hold. A block consumes no booking quota, invokes no booking callbacks and never appears in booking lists or history.
+
+Lists return active intervals overlapping the supplied range, ordered by start then ID. Authorize both reads in your app. The ordinary list omits the optional private reason (1 to 4,000 UTF-16 code units). Staff reads and writes return the reason or `null`.
+
+Cancelling releases the whole interval and retains the record. Repeating a cancellation returns its original timestamp. Archived resources retain their blocks for listing and cancellation. New blocks on archived resources fail with `NOT_FOUND`. Retrying a keyed creation within the replay window returns the current block, even if it was cancelled.
+
 ## Schedules
 
 Omitting `resourceId` creates a shared schedule. `isDefault: true` requires a resource and atomically sets its default. An assignment can use a shared schedule or its own resource's personal schedule.
@@ -182,14 +208,14 @@ Authorize the caller for the booking before previewing its destinations. By defa
 
 ## Server scheduling options
 
-After authorizing the staff member in your application, call `const staff = client.staff()`. This exposes `staff.availability` and `staff.bookings` for the current tenant. Inside a transaction, use `tx.staff()` on the callback client. Ordinary clients ignore these scheduling fields, including extra fields on existing options objects.
+After authorizing the staff member in your application, call `const staff = client.staff()`. This exposes `staff.blocks`, `staff.availability` and `staff.bookings` for the current tenant. Inside a transaction, use `tx.staff()` on the callback client. Ordinary clients ignore these scheduling fields, including extra fields on existing options objects.
 
 Construct options on the server and pass them as the second argument alongside `transaction` or `expectedVersion` where supported. Never forward a request body as options. The staff view itself does no authorization.
 
 | Option                | Operations                                                                      | Effect                                                                                                  |
 | --------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `allowStarted: true`  | `listForReschedule`, `reschedule`, `cancel`                                     | Skip only the original start cutoff. Status and version checks still apply.                             |
-| `policy`              | `list` and `check` on availability, `listForReschedule`, `create`, `reschedule` | Replace hours or duration for this call. Use the same policy on preview and write.                      |
+| `policy`              | `list` and `check` on availability, `listForReschedule`, `create`, `reschedule` | Replace hours, duration or spacing for this call. Use the same policy on preview and write.             |
 | `placement: "manual"` | `availability.check`, `bookings.create`, `bookings.reschedule`                  | Skip notice, booking window, grid and hours for a specific start. Lists always use scheduled placement. |
 | `allowEnded: true`    | Manual `check`, `create`, `reschedule`                                          | Allow the visit to have ended. Rescheduling also requires `allowStarted: true`.                         |
 
@@ -200,6 +226,7 @@ const staff = tenant.staff();
 const evening = {
   policy: {
     durationMinutes: 45,
+    gapMinutes: 10,
     schedule: {
       timeZone: "UTC",
       rules: [],
@@ -222,13 +249,15 @@ const eveningVisit = await staff.bookings.create(
 );
 ```
 
-On retry, call the write directly with the original start and idempotency key. The requested duration, manual placement, `allowStarted: true` and `allowEnded: true` affect request identity. Hours can change between retries without creating another visit.
+On retry, call the write directly with the original start and idempotency key. The requested duration, manual placement, `allowStarted: true` and `allowEnded: true` affect request identity. Hours and spacing can change between retries without creating another visit.
 
 Supply one `policy.schedule` for all assigned resources or a `policy.schedules` map keyed by resource ID. Each value has `timeZone`, `rules` and optional `overrides`. Omitting overrides clears exceptions for this call. The map must cover every candidate, including every active host in an unpinned round-robin pool. A pinned search or move needs only the selected resources. Stored schedules must still exist. Booking rechecks their versions on write. The host is responsible for freshness of externally supplied hours.
 
 `policy.durationMinutes` sets the length in whole minutes from 1 to 527,040. The slot interval stays unchanged. A move within the same booking type defaults to the booked length. A transfer must preserve it. The first argument's `durationMinutes` only asserts that the length matches.
 
-Manual placement may include a duration, but supplying replacement hours with it fails validation. By default, manual placement accepts in-progress visits until their exclusive end. Pending approvals still need a future start. Resource eligibility, buffers, capacity and booking limits always apply. Holds, recurring creation and moves of series members reject policy and placement options. This includes retries of a series move with the original idempotency key, even when the only change is replacement hours or explicit `placement: "scheduled"`.
+`policy.gapMinutes` accepts whole minutes from 0 through 2,147,483,647. Booking applies the break once between adjacent bookings. If the first visit ends at 10:00, has a five-minute after-buffer and the next visit has a three-minute before-buffer, a ten-minute gap allows a start at 10:18 if the grid and hours allow it. A closure ending at 10:00 permits 10:03. Only normal buffers apply next to a closure. A gap never changes the stored allocations, so supply it on each preview and write. Use stored buffers for lasting protection.
+
+Even a zero gap is refused for manual placement and if any participating resource has more than one seat. Pin a single-seat host to restrict a round-robin search. Manual placement may include a duration, but supplying replacement hours with it fails validation. By default, manual placement accepts in-progress visits until their exclusive end. Pending approvals still need a future start. Resource eligibility, buffers, capacity and booking limits always apply. Holds, recurring creation and moves of series members reject policy and placement options. This includes retries of a series move with the original idempotency key, even when the only change is replacement hours or explicit `placement: "scheduled"`.
 
 With PostgreSQL or Drizzle, upgrade the adapter together with Booking. When the end cutoff applies, manual writes with an injected adapter clock require a transactional executor to check the end after waiting for locks. See [adapter clocks](../postgres/README.md#the-adapter-clock).
 
@@ -430,11 +459,13 @@ const approved = await tenant.bookings.approve(
 
 ### Idempotency
 
-Keys are scoped by tenant and operation (`bookings.create`, `bookings.hold`, `bookings.confirm`, `bookings.approve`, `bookings.reject`, `bookings.cancel`, `bookings.reschedule`, `bookings.createRecurring`). Successful claims last 24 hours from the service operation clock; failures leave no claim. Active-claim lookup uses adapter wall time. If a keyed operation’s expiry is already in the past because its service clock lags, it fails with `VALIDATION_FAILED` / `idempotency_clock_skew`. Give the adapter the service's clock (`memoryAdapter({ clock })`, `postgresAdapter(executor, { clock })`), or keep the service clock aligned with adapter time. Expired claims stop replaying even before purge; reuse then represents a new attempt.
+Keys are scoped by tenant and operation (`blocks.create`, `blocks.cancel`, `bookings.create`, `bookings.hold`, `bookings.confirm`, `bookings.approve`, `bookings.reject`, `bookings.cancel`, `bookings.reschedule`, `bookings.createRecurring`). Successful claims last 24 hours from the service operation clock; failures leave no claim. Active-claim lookup uses adapter wall time. If a keyed operation’s expiry is already in the past because its service clock lags, it fails with `VALIDATION_FAILED` / `idempotency_clock_skew`. Give the adapter the service's clock (`memoryAdapter({ clock })`, `postgresAdapter(executor, { clock })`), or keep the service clock aligned with adapter time. Expired claims stop replaying even before purge; reuse then represents a new attempt.
 
-Hash version 1 is lowercase SHA-256 of UTF-8 canonical JSON. Object keys sort recursively in UTF-16 order; array order is preserved. Instants normalize to UTC milliseconds. Omitted attendees and metadata become `[]` and `{}` (including attendee metadata). Other absent optional fields are omitted. Explicit resource, duration, attendee optional fields, cancellation reason and caller `expectedVersion` remain distinguishable from omission. Raw validated metadata is hashed before schema transformation. Create hashes booking type, start, attendees, metadata and supplied resource/duration; cancel hashes ID and supplied reason; reschedule hashes ID and normalized destination start. An explicit policy duration, manual placement and each enabled permission (`allowStarted`, `allowEnded`) also count toward request identity. Replacement hours are configuration, so a successful request replays even if those hours change. Keys, tenant (already scoped), generated IDs/events, clock, resolved configuration and transaction handles are excluded.
+Hash version 1 is lowercase SHA-256 of UTF-8 canonical JSON. Object keys sort recursively in UTF-16 order; array order is preserved. Instants normalize to UTC milliseconds. Omitted attendees and metadata become `[]` and `{}` (including attendee metadata). Other absent optional fields are omitted. Explicit resource, duration, attendee optional fields, cancellation reason and caller `expectedVersion` remain distinguishable from omission. Raw validated metadata is hashed before schema transformation. Create hashes booking type, start, attendees, metadata and supplied resource/duration; cancel hashes ID and supplied reason; reschedule hashes ID and normalized destination start. An explicit policy duration, manual placement and each enabled permission (`allowStarted`, `allowEnded`) also count toward request identity. Replacement hours and gaps are configuration, so a successful request replays when they change. Keys, tenant (already scoped), generated IDs/events, clock, resolved configuration and transaction handles are excluded.
 
-A matching active claim returns the original booking in its **current state**, before mutable eligibility/version checks, without appending an event. Recurring replay returns the current members in occurrence order. A changed request with the same key raises `IDEMPOTENCY_KEY_REUSED`.
+For a block, the creation key covers the resource, normalized start, end (including an explicit `null`) and reason. An omitted reason becomes `null`. The cancellation key covers the block ID. A matching key returns the current block, including its original cancellation time if already cancelled.
+
+For a booking, a matching active claim returns the original booking in its **current state**, before mutable eligibility/version checks, without appending an event. Recurring replay returns the current members in occurrence order. A changed request with the same key raises `IDEMPOTENCY_KEY_REUSED`.
 
 ### Snapshot buffers
 

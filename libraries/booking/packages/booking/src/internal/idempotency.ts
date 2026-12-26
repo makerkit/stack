@@ -11,6 +11,8 @@ import { assertIdentifier, validationError } from "./validation.ts";
 
 /** Independent tenant-local mutation key scopes; v1 is implicit in storage. */
 export type IdempotencyScope =
+  | "blocks.create"
+  | "blocks.cancel"
   | "bookings.create"
   | "bookings.createRecurring"
   | "bookings.hold"
@@ -122,6 +124,7 @@ function isStateDependentRejection(error: unknown): boolean {
           "entity_archived",
           "duration_mismatch",
           "resource_mismatch",
+          "unsupported_capacity",
           "schedule_required",
           "invalid_assignment_count",
           "schedule_resource_mismatch",

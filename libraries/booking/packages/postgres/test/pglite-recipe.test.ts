@@ -37,7 +37,7 @@ it("PGlite maps rows and errors and rolls back joined commands without losing ca
     await migrate({ executor, migrations });
     const adapter = postgresAdapter(executor);
     await seedDriverReferences(executor);
-    expect(await adapter.checkSchema()).toEqual({ version: 1 });
+    expect(await adapter.checkSchema()).toEqual({ version: 2 });
 
     await executor.transaction(async (transaction) => {
       await transaction.query(

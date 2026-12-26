@@ -123,3 +123,13 @@ export type {
   ExpireHoldsInput,
   PurgeExpiredIdempotencyKeysInput,
 } from "./namespaces/maintenance.ts";
+
+export type {
+  ResourceBlock,
+  BlockInterval,
+  BlocksNamespace,
+  StaffBlocksNamespace,
+  CreateBlockInput,
+  CancelBlockInput,
+  ListBlocksInput,
+} from "./namespaces/blocks.ts";

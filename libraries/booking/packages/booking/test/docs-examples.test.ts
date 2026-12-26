@@ -17,7 +17,7 @@ afterEach(() => {
 
 it("keeps every README TypeScript example in this compiled test", () => {
   const examples = [...readme.matchAll(/```ts\n([\s\S]*?)\n```/g)];
-  expect(examples).toHaveLength(13);
+  expect(examples).toHaveLength(14);
 
   for (const example of examples) {
     const snippet = example[1]!;
@@ -63,6 +63,22 @@ it("runs every README example against memory with aligned service and adapter cl
   await tenant.resources.update({ id: resource.id, metadata: { floor: 1 } });
   await tenant.resources.get({ id: resource.id });
   const resources = await tenant.resources.list({ kind: "room", limit: 10 });
+
+  const closures = tenant.staff().blocks;
+  const lunch = await closures.create({
+    resourceId: resource.id,
+    startsAt: visitDate + "T12:00:00Z",
+    endsAt: visitDate + "T13:00:00Z",
+    reason: "Lunch",
+    idempotencyKey: "lunch/" + visitDate,
+  });
+  const timeOff = await tenant.blocks.list({
+    resourceId: resource.id,
+    range: { from: nextMonday, to: followingDay },
+  });
+  await closures.cancel({ id: lunch.id });
+  expect(timeOff.items).toHaveLength(1);
+  expect(timeOff.items[0]).not.toHaveProperty("reason");
 
   const schedule = await tenant.schedules.create({
     resourceId: resource.id,
@@ -110,6 +126,7 @@ it("runs every README example against memory with aligned service and adapter cl
   const evening = {
     policy: {
       durationMinutes: 45,
+      gapMinutes: 10,
       schedule: {
         timeZone: "UTC",
         rules: [],

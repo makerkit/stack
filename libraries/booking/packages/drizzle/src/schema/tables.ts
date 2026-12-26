@@ -80,6 +80,45 @@ export function createBookingTables(schemaName: string) {
     ],
   );
 
+  const resourceBlocks = schema.table(
+    "resource_blocks",
+    {
+      tenantId: text("tenant_id").notNull(),
+      id: text("id").notNull(),
+      resourceId: text("resource_id").notNull(),
+      startsAt: instant("starts_at").notNull(),
+      endsAt: instant("ends_at"),
+      reason: text("reason"),
+      cancelledAt: instant("cancelled_at"),
+    },
+    (table): PgTableExtraConfigValue[] => [
+      check(
+        "resource_blocks_starts_at_check",
+        sql`(date_trunc('milliseconds'::text, ${table.startsAt}) = ${table.startsAt})`,
+      ),
+      check(
+        "resource_blocks_check",
+        sql`((date_trunc('milliseconds'::text, ${table.endsAt}) = ${table.endsAt}) AND (${table.endsAt} > ${table.startsAt}))`,
+      ),
+      check(
+        "resource_blocks_cancelled_at_check",
+        sql`(date_trunc('milliseconds'::text, ${table.cancelledAt}) = ${table.cancelledAt})`,
+      ),
+      index("resource_blocks_by_resource").on(
+        table.tenantId,
+        table.resourceId,
+        table.startsAt,
+        sql`${table.id} COLLATE "C"`,
+      ),
+      primaryKey({ name: "resource_blocks_pkey", columns: [table.tenantId, table.id] }),
+      foreignKey({
+        name: "resource_blocks_tenant_id_resource_id_fkey",
+        columns: [table.tenantId, table.resourceId],
+        foreignColumns: [resources.tenantId, resources.id],
+      }),
+    ],
+  );
+
   const schedules = schema.table(
     "schedules",
     {
@@ -579,6 +618,7 @@ export function createBookingTables(schemaName: string) {
       requestHash: text("request_hash").notNull(),
       hashVersion: smallint("hash_version").notNull().default(1),
       bookingId: text("booking_id"),
+      blockId: text("block_id"),
       createdAt: instant("created_at")
         .notNull()
         .default(sql`date_trunc('milliseconds', now())`),
@@ -626,6 +666,7 @@ export function createBookingTables(schemaName: string) {
 
   return {
     resources,
+    resourceBlocks,
     schedules,
     scheduleRules,
     scheduleOverrides,
