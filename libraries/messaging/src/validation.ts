@@ -12,6 +12,7 @@ import type {
   FrequencyLimit,
   MessageRoute,
   MessageFilter,
+  MessageListFilter,
   MessageInput,
   MessagePosition,
   MessageRequest,
@@ -49,7 +50,7 @@ const publicationFields = [
   "payload",
 ];
 const filterFields = ["subject", "recipientId", "topics"];
-const listFields = [...filterFields, "limit", "cursor"];
+const listFields = [...filterFields, "limit", "cursor", "status"];
 
 function copyPayload(input: unknown): JsonObject {
   if (!isObject(input)) throw invalidInput("payload", "not_object");
@@ -165,13 +166,11 @@ function parseTopics(input: MessageFilter["topics"]): NonNullable<MessageFilter[
   return [first, ...rest];
 }
 
-function parseFilter(input: MessageFilter): MessageFilter {
-  const { subject, recipientId } = input;
-  assertId(subject, "subject", invalidId);
+function parseAudience(input: Omit<MessageFilter, "subject">) {
+  const { recipientId } = input;
   if ("recipientId" in input) assertId(recipientId, "recipientId", invalidId);
   const topics = "topics" in input ? parseTopics(input.topics) : undefined;
   return {
-    subject,
     ...(recipientId === undefined ? {} : { recipientId }),
     ...(topics === undefined ? {} : { topics }),
   };
@@ -190,11 +189,19 @@ export function parseCancellation(input: CancelMessagesInput): CancelMessagesInp
   if (keys.some((key) => !filterFields.includes(key))) {
     throw invalidInput("cancel", "unknown_filter");
   }
-  return parseFilter(input);
+  const { subject } = input;
+  assertId(subject, "subject", invalidId);
+  return { subject, ...parseAudience(input) };
 }
 
-function parsePosition(cursor: string): MessagePosition {
+function parsePosition(
+  cursor: string,
+  tenantId: string,
+  status: MessageListFilter["status"],
+): MessagePosition {
   const position = decodeCursor(cursor);
+  if (position?.["status"] !== status || (status && position?.["tenantId"] !== tenantId))
+    throw invalidInput("cursor", "malformed");
   const sendAt = position?.["sendAt"];
   const id = position?.["id"];
   const time = readInstant(sendAt);
@@ -209,7 +216,7 @@ function parsePosition(cursor: string): MessagePosition {
   return { sendAt, id };
 }
 
-export function parseList(input: ListMessagesInput) {
+export function parseList(input: ListMessagesInput, tenantId: string) {
   if (!isObject(input)) throw invalidInput("list", "not_object");
   if (Object.keys(input).some((key) => !listFields.includes(key))) {
     throw invalidInput("list", "unknown_filter");
@@ -217,10 +224,19 @@ export function parseList(input: ListMessagesInput) {
   const { limit = 25, cursor = null } = input;
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw invalidInput("limit", "out_of_range");
+  const { subject, status } = input;
+  if ("status" in input && status !== "unknown" && status !== "failed")
+    throw invalidInput("status", "unknown");
+  if ("subject" in input || !status) assertId(subject, "subject", invalidId);
+  const audience = parseAudience(input);
+  const filter: MessageListFilter =
+    subject === undefined
+      ? { ...audience, status: status! }
+      : { ...audience, subject, ...(status ? { status } : {}) };
   return {
-    filter: parseFilter(input),
+    filter,
     limit,
-    after: cursor === null ? null : parsePosition(cursor),
+    after: cursor === null ? null : parsePosition(cursor, tenantId, status),
   };
 }
 

@@ -217,7 +217,7 @@ describe("review schema hardening (ADR-0003/0008/0016)", () => {
         await expect(checkSchema({ client, schema })).rejects.toMatchObject({
           code: "SCHEMA_OUTDATED",
           message: expect.stringContaining("has drifted"),
-          details: { reason: "allocation_exclusion_missing", actualVersion: 2 },
+          details: { reason: "allocation_exclusion_missing", actualVersion: 3 },
         });
         expect((await migrate({ client, schema })).applied).toEqual([]);
         await expect(checkSchema({ client, schema })).rejects.toThrow(
@@ -228,7 +228,7 @@ describe("review schema hardening (ADR-0003/0008/0016)", () => {
         await client.query(
           `ALTER TABLE ${table} ADD CONSTRAINT allocations_no_overlap ${definition}`,
         );
-        await expect(checkSchema({ client, schema })).resolves.toEqual({ version: 2 });
+        await expect(checkSchema({ client, schema })).resolves.toEqual({ version: 3 });
       });
     },
   );

@@ -391,3 +391,54 @@ it("normalizes adapter query offsets and requires explicit private-reason access
   await expect(store.read({ ...query, includeReason: "false" })).rejects.toMatchObject(invalid);
   await expect(store.read({ ...query, limit: -1 })).rejects.toMatchObject(invalid);
 });
+
+it("pages across resources and resizes a block atomically without losing its identity", async () => {
+  const { client, staff, add } = await fixture();
+  await add("second", 1);
+  const a = await staff.blocks.create({ ...lunch, reason: "private" });
+  await staff.blocks.create({ ...lunch, resourceId: "second" });
+  const page = await client.blocks.list({ resourceIds: ["second", resourceId], range, limit: 1 });
+  expect(page.nextCursor).toBeTruthy();
+  const second = await client.blocks.list({
+    resourceIds: [resourceId, "second"],
+    range,
+    cursor: page.nextCursor!,
+  });
+  expect(new Set([...page.items, ...second.items].map((r) => r.resourceId))).toEqual(
+    new Set([resourceId, "second"]),
+  );
+  expect([...page.items, ...second.items].every((item) => !("reason" in item))).toBe(true);
+  const sparse: string[] = [];
+  sparse[1] = resourceId;
+  const oversized = Array.from({ length: 101 }, () => resourceId);
+  for (const resourceIds of [[], sparse, oversized]) {
+    await expect(client.blocks.list({ resourceIds, range })).rejects.toMatchObject(invalid);
+  }
+  await expect(
+    client.blocks.list({ resourceId, resourceIds: ["second"], range } as never),
+  ).rejects.toMatchObject(invalid);
+  expect((await staff.blocks.list({ resourceIds: [resourceId, resourceId], range })).items).toEqual(
+    [a],
+  );
+  await expect(
+    client
+      .forTenant("other")
+      .staff()
+      .blocks.reschedule({ id: a.id, startsAt: at("13:00"), endsAt: null }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(
+    client.blocks.list({ resourceId, range, cursor: page.nextCursor! }),
+  ).rejects.toMatchObject(invalid);
+  const move = { id: a.id, startsAt: at("12:30"), endsAt: null, idempotencyKey: "move" };
+  await client.bookings.create(visit("14:00"));
+  await expect(staff.blocks.reschedule(move)).rejects.toMatchObject(conflict);
+  expect((await staff.blocks.list({ resourceId, range })).items).toEqual([a]);
+  const resize = { ...move, endsAt: at("14:00") };
+  const moved = await staff.blocks.reschedule(resize);
+  expect(moved).toEqual({ ...a, startsAt: resize.startsAt, endsAt: resize.endsAt });
+  expect(await staff.blocks.reschedule(resize)).toEqual(moved);
+  await staff.blocks.cancel({ id: a.id });
+  await expect(
+    staff.blocks.reschedule({ ...resize, idempotencyKey: "again" }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+});

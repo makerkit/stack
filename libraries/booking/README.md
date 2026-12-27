@@ -30,7 +30,7 @@ Scope every call with `forTenant`, using the tenant ID from your authenticated
 server context.
 
 Use `createTestBooking()` or the memory adapter in tests, and PostgreSQL or Drizzle
-in production. Apply the [Booking schema](packages/postgres/README.md) (version 2)
+in production. Apply the [Booking schema](packages/postgres/README.md) (version 3)
 before creating the production client.
 
 ## Packages
@@ -61,7 +61,7 @@ With Drizzle, add `@makerkit/booking-drizzle` and `drizzle-orm` as well.
 
 Upgrade the Booking packages together. Apply the [PostgreSQL migration](packages/postgres/README.md#check-the-schema-at-startup)
 and grant the server role access to `resource_blocks` before resuming writes.
-Schema version 2 keeps existing bookings and protects new closures even when an older
+Schema version 3 supports moving blocks in place, keeps existing bookings and protects new closures even when an older
 writer submits a visit. Switch over readers before enabling closures, since older
 previews cannot show them.
 

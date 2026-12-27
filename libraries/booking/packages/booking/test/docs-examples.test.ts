@@ -76,6 +76,11 @@ it("runs every README example against memory with aligned service and adapter cl
     resourceId: resource.id,
     range: { from: nextMonday, to: followingDay },
   });
+  await closures.reschedule({
+    id: lunch.id,
+    startsAt: visitDate + "T12:30:00Z",
+    endsAt: visitDate + "T13:30:00Z",
+  });
   await closures.cancel({ id: lunch.id });
   expect(timeOff.items).toHaveLength(1);
   expect(timeOff.items[0]).not.toHaveProperty("reason");

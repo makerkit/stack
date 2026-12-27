@@ -60,7 +60,7 @@ describe("US008 public factory with PostgreSQL", () => {
           const getter = vi.fn(() => db);
           const adapter = drizzleAdapter(getter, { schema });
           expect(getter).not.toHaveBeenCalled();
-          await expect(adapter.checkSchema()).resolves.toEqual({ version: 2 });
+          await expect(adapter.checkSchema()).resolves.toEqual({ version: 3 });
           expect(getter).toHaveBeenCalledTimes(1);
 
           await db.transaction(async (tx) => {
@@ -276,7 +276,7 @@ describe("US008 public factory with PostgreSQL", () => {
       const adapter = drizzleAdapter(drizzle(pool), { schema: "us008_missing" });
       await expect(adapter.checkSchema()).rejects.toMatchObject({
         code: "SCHEMA_OUTDATED",
-        details: { reason: "schema_missing", requiredVersion: 2 },
+        details: { reason: "schema_missing", requiredVersion: 3 },
       });
     });
   });

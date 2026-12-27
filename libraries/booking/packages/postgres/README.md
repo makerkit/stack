@@ -135,8 +135,8 @@ Pass `schema` to `plan`, `migrate` or `renderSql` for a custom schema.
 | `renderSql({ migrations })`         | None.                                                                                                        | The complete script as a string.                                                                               |
 | `adapter.checkSchema()`             | Reads only. Validates the ledger with the same rules, then the constraints and triggers that writes rely on. | `{ version }`.                                                                                                 |
 
-Fresh installs apply `0001_init.sql` and `0002_resource_blocks.sql` in one transaction.
-An existing release installation applies only pending migrations. The `core` ledger in
+Fresh installs apply `0001_init.sql`, `0002_resource_blocks.sql` and `0003_reschedule_block.sql` in one transaction.
+An existing release installation applies only pending migrations. Version 3 replaces the command function in place, preserving grants and adding atomic block rescheduling. The `core` ledger in
 `<schema>.schema_migrations` records one SHA-256 checksum per migration before schema substitution.
 Grant the server access to `resource_blocks` together with the migration. The upgraded
 command checks closures for legacy writers too. Keep the grants and schema on rollback

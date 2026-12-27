@@ -20,7 +20,11 @@ import type { ResourceBlock } from "./namespaces/blocks.ts";
 export type BlockCommand = {
   tenantId: string;
   idempotency: CommandIdempotency | null;
-} & ({ type: "block.create"; block: ResourceBlock } | { type: "block.cancel"; id: string });
+} & (
+  | { type: "block.create"; block: ResourceBlock }
+  | { type: "block.reschedule"; block: Pick<ResourceBlock, "id" | "startsAt" | "endsAt"> }
+  | { type: "block.cancel"; id: string }
+);
 
 export type BlockResult =
   | { ok: true; block: ResourceBlock }

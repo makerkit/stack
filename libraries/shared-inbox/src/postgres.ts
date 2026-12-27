@@ -22,7 +22,7 @@ import type {
   SharedInboxStoreTransaction,
   Ticket,
 } from "./index.ts";
-import { attemptSql, bindAttempts } from "./attempt-store.ts";
+import { attemptSql, bindAttempts, recoverySql } from "./attempt-store.ts";
 import { CommandConflict, invalidInput, transactionRequired } from "./errors.ts";
 
 /** The schema Shared Inbox uses when the consumer picks none. */
@@ -130,6 +130,7 @@ export function sharedInboxMigrations(options: SharedInboxMigrationsOptions = {}
     migrations: [
       { version: 1, name: "0001_init", sql: initSql },
       { version: 2, name: "0002_delivery_attempts", sql: attemptSql(conversationsToken) },
+      { version: 3, name: "0003_delivery_recovery", sql: recoverySql },
     ],
   });
 }

@@ -98,7 +98,7 @@ async function expectInstalledBooking(client: Client, schema: string): Promise<v
   const ledger = await client.query<{ version: number }>(
     `SELECT version FROM ${quoteIdent(schema)}.schema_migrations ORDER BY version`,
   );
-  expect(ledger.rows).toEqual([{ version: 1 }, { version: 2 }]);
+  expect(ledger.rows).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }]);
 }
 
 // ADR-0016, DEC016, EC021. Only the guarded testing helper supplies the CLI database URL.

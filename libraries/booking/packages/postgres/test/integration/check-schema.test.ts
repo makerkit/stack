@@ -34,7 +34,7 @@ describe("startup compatibility on PostgreSQL 14/16/18", () => {
             reason,
             value: schema,
             namespace: "core",
-            requiredVersion: 2,
+            requiredVersion: 3,
             actualVersion: 0,
           },
           message: expect.stringContaining(`makerkit-booking migrate --schema ${schema}`),
@@ -55,14 +55,14 @@ describe("startup compatibility on PostgreSQL 14/16/18", () => {
     });
   });
 
-  it("upgrades v1 to v2 while preserving rows, grants, guarded commands and applied history", async () => {
+  it("upgrades v1 to v3 while preserving rows, grants, guarded commands and applied history", async () => {
     await withSchema(async (client, schema) => {
       const executor = sessionExecutor(client);
       const baseline = { ...migrations, migrations: migrations.migrations.slice(0, 1) };
       const installed = await install({ executor, schema, migrations: baseline });
       await expect(checkSchema({ client, schema })).rejects.toMatchObject({
         code: "SCHEMA_OUTDATED",
-        details: { reason: "migrations_pending", requiredVersion: 2, actualVersion: 1 },
+        details: { reason: "migrations_pending", requiredVersion: 3, actualVersion: 1 },
       });
       expect(installed.applied).toMatchObject([{ version: 1, name: "0001_init.sql" }]);
       const s = quoteIdent(schema);
@@ -91,9 +91,10 @@ describe("startup compatibility on PostgreSQL 14/16/18", () => {
       });
       expect((await migrate({ client, schema })).applied).toMatchObject([
         { version: 2, name: "0002_resource_blocks.sql" },
+        { version: 3, name: "0003_reschedule_block.sql" },
       ]);
       expect((await migrate({ client, schema })).applied).toEqual([]);
-      expect(await adapter.checkSchema()).toEqual({ version: 2 });
+      expect(await adapter.checkSchema()).toEqual({ version: 3 });
       expect((await client.query(ledger)).rows).toEqual(history);
       expect((await client.query(functionIdentity)).rows).toEqual(granted);
       for (const writer of [adapter, clocked]) {
@@ -129,7 +130,7 @@ describe("startup compatibility on PostgreSQL 14/16/18", () => {
       // PostgreSQL itself rejects writes even if an accidental write escapes observation.
       await client.query("BEGIN READ ONLY");
       try {
-        expect(await checkSchema({ client: observing, schema })).toEqual({ version: 2 });
+        expect(await checkSchema({ client: observing, schema })).toEqual({ version: 3 });
       } finally {
         await client.query("ROLLBACK");
       }
@@ -138,16 +139,16 @@ describe("startup compatibility on PostgreSQL 14/16/18", () => {
       expect((await client.query(`SELECT * FROM ${ledger}`)).rows).toEqual(before.rows);
       await client.query(
         `INSERT INTO ${ledger} (namespace, version, name, checksum)
-         VALUES ('core', 3, '0003_future.sql', repeat('a', 64))`,
+         VALUES ('core', 4, '0004_future.sql', repeat('a', 64))`,
       );
-      expect(await checkSchema({ client, schema })).toEqual({ version: 3 });
+      expect(await checkSchema({ client, schema })).toEqual({ version: 4 });
     });
   });
 
   it.each([
     ["checksum = repeat('0', 64)", "migration_checksum_mismatch"],
     ["name = 'edited'", "migration_history_invalid"],
-    ["version = 3", "migration_history_invalid"],
+    ["version = 4", "migration_history_invalid"],
   ])("rejects tampered history (%s)", async (update, reason) => {
     await withSchema(async (client, schema) => {
       await migrate({ client, schema });
@@ -166,11 +167,11 @@ describe("startup compatibility on PostgreSQL 14/16/18", () => {
       await migrate({ client, schema });
       await client.query(
         `INSERT INTO ${quoteIdent(schema)}.schema_migrations (namespace, version, name, checksum)
-         VALUES ('core', 4, '0004_future.sql', repeat('a', 64))`,
+         VALUES ('core', 5, '0005_future.sql', repeat('a', 64))`,
       );
       await expect(checkSchema({ client, schema })).rejects.toMatchObject({
         code: "ADAPTER_ERROR",
-        details: { reason: "migration_history_invalid", value: "core/3" },
+        details: { reason: "migration_history_invalid", value: "core/4" },
       });
     });
   });
@@ -210,7 +211,7 @@ describe("startup compatibility on PostgreSQL 14/16/18", () => {
       );
       await expect(checkSchema({ client, schema })).rejects.toMatchObject({
         code: "SCHEMA_OUTDATED",
-        details: { reason: "block_exclusion_missing", actualVersion: 2 },
+        details: { reason: "block_exclusion_missing", actualVersion: 3 },
       });
     });
   });

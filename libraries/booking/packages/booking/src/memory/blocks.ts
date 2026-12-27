@@ -15,9 +15,11 @@ export function hasBlock(
   resourceId: string,
   start: string,
   end: string | null,
+  excludeId?: string,
 ) {
   for (const block of state.blocks.values()) {
     if (
+      block.id !== excludeId &&
       block.tenantId === tenantId &&
       block.resourceId === resourceId &&
       block.cancelledAt === null &&
@@ -60,8 +62,15 @@ export function readBlocks(state: MemoryState, input: BlockQuery) {
   };
 }
 
-function conflicts(state: MemoryState, tenantId: string, block: ResourceBlock, now: number) {
-  if (hasBlock(state, tenantId, block.resourceId, block.startsAt, block.endsAt)) return true;
+function conflicts(
+  state: MemoryState,
+  tenantId: string,
+  block: ResourceBlock,
+  now: number,
+  excludeId?: string,
+) {
+  if (hasBlock(state, tenantId, block.resourceId, block.startsAt, block.endsAt, excludeId))
+    return true;
   for (const booking of state.bookings.values()) {
     if (booking.tenantId !== tenantId || !isBlockingStatus(booking.status)) continue;
     if (
@@ -104,6 +113,17 @@ export function writeBlock(state: MemoryState, command: BlockCommand, now: numbe
     if (!resource || resource.archivedAt !== null) return { ok: false, reason: "not_found" };
     if (conflicts(state, tenantId, block, now)) return { ok: false, reason: "conflict" };
     if (state.blocks.has(key(tenantId, block.id))) throw adapterError("driver_error");
+  } else if (command.type === "block.reschedule") {
+    const current = state.blocks.get(key(tenantId, command.block.id));
+    if (
+      !current ||
+      current.cancelledAt ||
+      state.resources.get(key(tenantId, current.resourceId))?.archivedAt !== null
+    )
+      return { ok: false, reason: "not_found" };
+    block = { ...current, startsAt: command.block.startsAt, endsAt: command.block.endsAt };
+    if (conflicts(state, tenantId, block, now, current.id))
+      return { ok: false, reason: "conflict" };
   } else {
     const current = state.blocks.get(key(tenantId, command.id));
     if (!current) return { ok: false, reason: "not_found" };

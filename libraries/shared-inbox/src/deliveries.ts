@@ -1,5 +1,5 @@
 import type { ConversationsClient } from "@makerkit/conversations";
-import { assertId } from "@makerkit/stack-kit";
+import { assertId, decodeCursor, encodeCursor } from "@makerkit/stack-kit";
 import {
   CommandConflict,
   invalidInput,
@@ -12,6 +12,8 @@ import type {
   DeliveryStatus,
   InboxActor,
   InboxScope,
+  Page,
+  PageOptions,
   SharedInboxOptions,
   SharedInboxStoreTransaction,
 } from "./index.ts";
@@ -20,7 +22,7 @@ import { assertActor, assertObject, assertRevision, fail, isUtcTime } from "./va
 /** A mailbox identifies the provider account (and chat, if IDs are only unique there). */
 export type ProviderReference = { mailbox: string; providerId: string };
 /** Redact sensitive content before submitting a provider error. */
-export type ProviderError = { code: string; message: string };
+export type ProviderError = { code: string; message?: string };
 export type SentDelivery = { status: "sent"; reference: ProviderReference; error?: never };
 export type SendOutcome =
   | SentDelivery
@@ -34,7 +36,7 @@ export type ManagedDelivery = InboxScope & {
   messageId: string;
   attempt: number;
   revision: number;
-  status: DeliveryStatus | "sending";
+  status: DeliveryStatus | "sending" | "cancelled";
   reference: ProviderReference | null;
   error: ProviderError | null;
   receipt: ProviderReceipt | null;
@@ -51,10 +53,18 @@ export type DeliveryClaim = InboxScope & {
 export type DeliveryClaimResult =
   | DeliveryClaim
   | { status: "in_flight" }
-  | { status: "settled"; outcome: SendOutcome["status"] }
+  | { status: "settled"; outcome: SendOutcome["status"] | "cancelled" }
   | { status: "stale" };
 
+export type DeliveryIssue = "unknown" | "failed";
+type DeliveryPosition = { conversationId: string; messageId: string };
+
 export interface Deliveries {
+  /** Latest managed attempts only. Unknown includes expired sends, failed includes failed receipts. */
+  list(
+    actor: Pick<InboxActor, "actorId">,
+    input: PageOptions & { status: DeliveryIssue },
+  ): Promise<Page<ManagedDelivery>>;
   get(actor: InboxActor, messageId: string): Promise<ManagedDelivery | null>;
   /** Pass the queued job key to fence out late jobs after an explicit retry. */
   claim(
@@ -98,6 +108,19 @@ export type StoredDeliveryAttempt = ManagedDelivery & {
 export interface DeliveryAttemptStore {
   now(): Promise<Date>;
   latest(scope: InboxScope, messageId: string): Promise<StoredDeliveryAttempt | null>;
+  attempt(
+    scope: InboxScope,
+    messageId: string,
+    attempt: number,
+  ): Promise<StoredDeliveryAttempt | null>;
+  hasDelivered(scope: InboxScope, messageId: string): Promise<boolean>;
+  issues(
+    tenantId: string,
+    status: DeliveryIssue,
+    now: Date,
+    after: DeliveryPosition | null,
+    limit: number,
+  ): Promise<StoredDeliveryAttempt[]>;
   resolve(
     tenantId: string,
     reference: ProviderReference,
@@ -122,7 +145,12 @@ type Context = {
   commandTime(): Date | null;
   run<T>(mode: "read" | "command", work: (tx: Tx) => Promise<T>): Promise<T>;
   lockTicket(tx: Tx, conversationId: string): Promise<boolean>;
-  mayAccess(tx: Tx, actor: InboxActor, operation: "deliver"): Promise<boolean>;
+  mayAccess(
+    tx: Tx,
+    actor: InboxActor,
+    operation: "deliver",
+    method: keyof Deliveries,
+  ): Promise<boolean>;
 };
 
 function copyReference(input: ProviderReference): ProviderReference {
@@ -141,16 +169,17 @@ function copyError(input: ProviderError): ProviderError {
   assertObject(input, "error");
   const { code, message } = input;
   assertId(code, "error.code", fail);
-  if (
-    typeof message !== "string" ||
-    !message.trim() ||
-    message.length > 1000 ||
-    !message.isWellFormed() ||
-    /[\p{Cc}\p{Zl}\p{Zp}]/u.test(message)
-  ) {
-    throw invalidInput("error.message", "invalid_text");
-  }
-  return { code, message };
+  if (message === undefined) return { code };
+  if (typeof message !== "string") throw invalidInput("error.message", "invalid_text");
+  // Keep the prefix on a Unicode boundary, even when a provider sends invalid UTF-16.
+  const text = message
+    .toWellFormed()
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
+    .trim()
+    .slice(0, 1000)
+    .replace(/[\uD800-\uDBFF]$/u, "")
+    .trimEnd();
+  return text ? { code, message: text } : { code };
 }
 
 export function copySent(input: SentDelivery): SentDelivery {
@@ -281,10 +310,10 @@ const precedence = { sent: 1, failed: 2, delivered: 3, read: 4 } as const;
 export function createDeliveries(context: Context): Deliveries {
   const { tenantId, options, conversationsClient, deliveryLeaseMs } = context;
 
-  async function authorized(tx: Tx, actor: InboxActor) {
+  async function authorized(tx: Tx, actor: InboxActor, method: keyof Deliveries) {
     return (
       (await context.lockTicket(tx, actor.conversationId)) &&
-      (await context.mayAccess(tx, actor, "deliver"))
+      (await context.mayAccess(tx, actor, "deliver", method))
     );
   }
 
@@ -297,9 +326,15 @@ export function createDeliveries(context: Context): Deliveries {
     const current = await store.latest(scope, messageId);
     if (!current?.leaseExpiresAt) return current;
     const now = context.commandTime() ?? (await store.now());
-    if (now.toISOString() < current.leaseExpiresAt) return current;
+    const expired = expire(current, now);
+    if (persistExpiry && expired !== current) await store.update(expired);
+    return expired;
+  }
+
+  function expire(current: StoredDeliveryAttempt, now: Date): StoredDeliveryAttempt {
+    if (!current.leaseExpiresAt || now.toISOString() < current.leaseExpiresAt) return current;
     // A crash could have happened after submission. An expired send is never re-leased.
-    const expired: StoredDeliveryAttempt = {
+    return {
       ...current,
       status: "unknown",
       token: null,
@@ -307,11 +342,10 @@ export function createDeliveries(context: Context): Deliveries {
       revision: current.revision + 1,
       error: { code: "LEASE_EXPIRED", message: "The worker lease expired." },
     };
-    if (persistExpiry) await store.update(expired);
-    return expired;
   }
 
   async function change<T>(
+    method: keyof Deliveries,
     actor: InboxActor,
     messageId: string,
     work: (tx: Tx, store: DeliveryAttemptStore, current: StoredDeliveryAttempt) => Promise<T>,
@@ -319,7 +353,7 @@ export function createDeliveries(context: Context): Deliveries {
     assertActor(actor);
     assertId(messageId, "messageId", fail);
     return context.run("command", async (tx) => {
-      if (!(await authorized(tx, actor))) throw notFound();
+      if (!(await authorized(tx, actor, method))) throw notFound();
       const store = managed(tx);
       const current = await latest(
         store,
@@ -332,13 +366,70 @@ export function createDeliveries(context: Context): Deliveries {
     });
   }
 
+  function publicAttempt(current: StoredDeliveryAttempt): ManagedDelivery {
+    const { token: _token, jobKey: _jobKey, initialRevision: _initialRevision, ...view } = current;
+    return view;
+  }
+
   return {
+    async list(request, input) {
+      assertObject(request, "actor");
+      assertObject(input, "input");
+      const { actorId } = request;
+      assertId(actorId, "actorId", fail);
+      const { status, limit = 25, cursor = null } = input;
+      if (status !== "failed" && status !== "unknown") throw invalidInput("status", "unknown");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+        throw invalidInput("limit", "out_of_range");
+      if (Object.keys(input).some((k) => !["status", "limit", "cursor"].includes(k)))
+        throw invalidInput("input", "unknown_filter");
+      let after: DeliveryPosition | null = null;
+      if (cursor !== null) {
+        const pos = decodeCursor(cursor);
+        if (pos?.["tenantId"] !== tenantId || pos["status"] !== status)
+          throw invalidInput("cursor", "malformed");
+        const conversationId = pos["conversationId"];
+        const messageId = pos["messageId"];
+        assertId(conversationId, "cursor", fail);
+        assertId(messageId, "cursor", fail);
+        after = { conversationId, messageId };
+      }
+      return context.run("read", async (tx) => {
+        const store = managed(tx);
+        const now = context.commandTime() ?? (await store.now());
+        const items: ManagedDelivery[] = [];
+        // Only authorized rows may become cursor anchors. Do not leak hidden ticket IDs.
+        for (;;) {
+          const rows = await store.issues(tenantId, status, now, after, limit + 1);
+          for (const row of rows) {
+            const { conversationId, messageId } = row;
+            after = { conversationId, messageId };
+            if (!(await context.mayAccess(tx, { actorId, conversationId }, "deliver", "list")))
+              continue;
+            if (items.length === limit) {
+              const last = items[limit - 1]!;
+              return {
+                items,
+                nextCursor: encodeCursor({
+                  tenantId,
+                  status,
+                  conversationId: last.conversationId,
+                  messageId: last.messageId,
+                }),
+              };
+            }
+            items.push(publicAttempt(expire(row, now)));
+          }
+          if (rows.length <= limit) return { items, nextCursor: null };
+        }
+      });
+    },
     async get(request, messageId) {
       const actor = { ...request };
       assertActor(actor);
       assertId(messageId, "messageId", fail);
       return context.run("read", async (tx) => {
-        if (!(await context.mayAccess(tx, actor, "deliver"))) return null;
+        if (!(await context.mayAccess(tx, actor, "deliver", "get"))) return null;
         const current = await latest(
           managed(tx),
           { tenantId, conversationId: actor.conversationId },
@@ -346,13 +437,7 @@ export function createDeliveries(context: Context): Deliveries {
           false,
         );
         if (!current) return null;
-        const {
-          token: _token,
-          jobKey: _jobKey,
-          initialRevision: _initialRevision,
-          ...view
-        } = current;
-        return view;
+        return publicAttempt(current);
       });
     },
     async claim(request, input) {
@@ -360,36 +445,41 @@ export function createDeliveries(context: Context): Deliveries {
       assertObject(input, "claim");
       const { messageId, jobKey } = input;
       if ("jobKey" in input) assertId(jobKey, "jobKey", fail);
-      return change<DeliveryClaimResult>({ ...request }, messageId, async (_, store, current) => {
-        if (jobKey !== undefined && current.jobKey !== jobKey) return { status: "stale" };
-        if (current.status === "sending") return { status: "in_flight" };
-        if (current.status !== "queued") return { status: "settled", outcome: current.status };
-        if (!current.jobKey) throw deliveryConflict();
+      return change<DeliveryClaimResult>(
+        "claim",
+        { ...request },
+        messageId,
+        async (_, store, current) => {
+          if (jobKey !== undefined && current.jobKey !== jobKey) return { status: "stale" };
+          if (current.status === "sending") return { status: "in_flight" };
+          if (current.status !== "queued") return { status: "settled", outcome: current.status };
+          if (!current.jobKey) throw deliveryConflict();
 
-        const now = context.commandTime() ?? (await store.now());
-        const expiry = new Date(now.getTime() + deliveryLeaseMs);
-        if (expiry.getUTCFullYear() > 9999) throw invalidInput("clock", "expiry_out_of_range");
-        const expiresAt = expiry.toISOString();
-        const token = crypto.randomUUID();
-        const revision = current.revision + 1;
-        await store.update({
-          ...current,
-          status: "sending",
-          token,
-          revision,
-          leaseExpiresAt: expiresAt,
-        });
-        return {
-          status: "claimed",
-          tenantId,
-          conversationId: current.conversationId,
-          messageId,
-          revision,
-          token,
-          expiresAt,
-          idempotencyKey: current.jobKey,
-        };
-      });
+          const now = context.commandTime() ?? (await store.now());
+          const expiry = new Date(now.getTime() + deliveryLeaseMs);
+          if (expiry.getUTCFullYear() > 9999) throw invalidInput("clock", "expiry_out_of_range");
+          const expiresAt = expiry.toISOString();
+          const token = crypto.randomUUID();
+          const revision = current.revision + 1;
+          await store.update({
+            ...current,
+            status: "sending",
+            token,
+            revision,
+            leaseExpiresAt: expiresAt,
+          });
+          return {
+            status: "claimed",
+            tenantId,
+            conversationId: current.conversationId,
+            messageId,
+            revision,
+            token,
+            expiresAt,
+            idempotencyKey: current.jobKey,
+          };
+        },
+      );
     },
     async settle(request, input, result) {
       const actor = { ...request };
@@ -405,6 +495,7 @@ export function createDeliveries(context: Context): Deliveries {
       const outcome = copyOutcome(result);
       try {
         return await change<DeliveryReportResult>(
+          "settle",
           actor,
           claim.messageId,
           async (_, store, current) => {
@@ -441,28 +532,39 @@ export function createDeliveries(context: Context): Deliveries {
       assertRevision(expectedRevision, "expectedRevision");
       const outcome = copyOutcome(decision);
       if (outcome.status === "unknown") throw invalidInput("status", "unconfirmed");
-      return change<DeliveryReportResult>({ ...request }, messageId, async (_, store, current) => {
-        if (
-          current.revision === expectedRevision + 1 &&
-          sameOutcome(current, outcome, outcome.reference ?? current.reference)
-        )
-          return { status: "duplicate" };
-        if (current.revision !== expectedRevision || current.status !== "unknown")
-          return { status: "stale" };
-        await submit(store, current, outcome);
-        return { status: "recorded" };
-      });
+      return change<DeliveryReportResult>(
+        "reconcile",
+        { ...request },
+        messageId,
+        async (_, store, current) => {
+          if (
+            current.revision === expectedRevision + 1 &&
+            sameOutcome(current, outcome, outcome.reference ?? current.reference)
+          )
+            return { status: "duplicate" };
+          if (current.revision !== expectedRevision || current.status !== "unknown")
+            return { status: "stale" };
+          await submit(store, current, outcome);
+          return { status: "recorded" };
+        },
+      );
     },
     async retry(request, input) {
       assertObject(input, "retry");
       const { messageId, expectedRevision } = input;
       assertRevision(expectedRevision, "expectedRevision");
       return change<{ status: "stale" | "queued" | "duplicate" }>(
+        "retry",
         { ...request },
         messageId,
-        async (tx, _, current) => {
+        async (tx, store, current) => {
           if (current.initialRevision === expectedRevision + 1) return { status: "duplicate" };
-          if (current.revision !== expectedRevision || current.status !== "failed")
+          const failed = current.status === "failed" || current.receipt?.status === "failed";
+          if (
+            current.revision !== expectedRevision ||
+            !failed ||
+            (await store.hasDelivered(current, messageId))
+          )
             return { status: "stale" };
           await insertAttempt(
             tx,
@@ -484,22 +586,26 @@ export function createDeliveries(context: Context): Deliveries {
       return context.run<DeliveryReportResult | { status: "unmatched" }>("command", async (tx) => {
         const store = managed(tx);
         const target = await store.resolve(tenantId, receipt.reference);
-        if (!target || !(await authorized(tx, { actorId, conversationId: target.conversationId })))
+        if (
+          !target ||
+          !(await authorized(tx, { actorId, conversationId: target.conversationId }, "receipt"))
+        )
           return { status: "unmatched" };
         // Routing is an unlocked lookup. Recheck both binding and generation after the ticket lock.
-        const current = await store.latest(
-          { tenantId, conversationId: target.conversationId },
-          target.messageId,
-        );
-        if (
-          !current ||
-          current.attempt !== target.attempt ||
-          !matches(current.reference, receipt.reference)
-        )
+        const scope = { tenantId, conversationId: target.conversationId };
+        const latestAttempt = await store.latest(scope, target.messageId);
+        if (!latestAttempt) return { status: "stale" };
+        const earlier = latestAttempt.attempt !== target.attempt;
+        // Only proof of delivery can suppress a retry. Never transfer a reference to its successor.
+        if (earlier && receipt.status !== "read" && receipt.status !== "delivered")
           return { status: "stale" };
+        const current = earlier
+          ? await store.attempt(scope, target.messageId, target.attempt)
+          : latestAttempt;
+        if (!current || !matches(current.reference, receipt.reference)) return { status: "stale" };
         if (current.receipt?.status === receipt.status) return { status: "duplicate" };
         // A delayed "sent" can prove submission even after a delivery failure.
-        // Keep the stronger receipt, but prevent another send of the accepted message.
+        // Preserve the stronger failure receipt and require the updated revision for a retry.
         const confirmsSubmission = receipt.status !== "failed" && current.status !== "sent";
         const previous = current.receipt;
         const regresses = previous && precedence[previous.status] > precedence[receipt.status];
@@ -510,6 +616,13 @@ export function createDeliveries(context: Context): Deliveries {
           revision: current.revision + 1,
           ...(confirmsSubmission ? { status: "sent", error: null, token: null } : {}),
         });
+        if (earlier && latestAttempt.status === "queued") {
+          await store.update({
+            ...latestAttempt,
+            revision: latestAttempt.revision + 1,
+            status: "cancelled",
+          });
+        }
         return { status: "recorded" };
       });
     },
@@ -522,7 +635,7 @@ export function createDeliveries(context: Context): Deliveries {
       const reference = copyReference(input.reference);
       const scope = { tenantId, conversationId: actor.conversationId };
       return context.run<DeliveryReportResult>("command", async (tx) => {
-        if (!(await authorized(tx, actor))) throw notFound();
+        if (!(await authorized(tx, actor, "recordSent"))) throw notFound();
         const store = managed(tx);
         const message = await conversationsClient
           .inTransaction(tx.executor)

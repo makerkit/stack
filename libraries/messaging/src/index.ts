@@ -55,6 +55,8 @@ export type {
 
 export type { MessagingErrorCode } from "./errors.ts";
 export {
+  MessageRejectedError,
+  isMessageRejectedError,
   ChannelUnavailableError,
   isChannelUnavailableError,
   isMessageNotSentError,
@@ -151,10 +153,15 @@ export type CancelMessagesInput =
     }
   | (MessageFilter & { readonly id?: never });
 
-export interface ListMessagesInput extends MessageFilter {
+export type MessageListFilter = Omit<MessageFilter, "subject"> &
+  (
+    | { readonly subject: string; readonly status?: "failed" | "unknown" }
+    | { readonly subject?: never; readonly status: "failed" | "unknown" }
+  );
+export type ListMessagesInput = MessageListFilter & {
   readonly limit?: number;
   readonly cursor?: string | null;
-}
+};
 
 export interface MessagePage {
   readonly items: MessageSummary[];
@@ -232,7 +239,7 @@ export interface MessagingClient {
   publish(input: MessageInput): Promise<Publication>;
   /** Cancels pending and checking deliveries, including scheduled retries. */
   cancel(input: CancelMessagesInput): Promise<{ cancelled: number }>;
-  /** Newest scheduled time first. */
+  /** Newest scheduled time first. Unknown includes expired sends. Failed includes failed receipts. */
   list(input: ListMessagesInput): Promise<MessagePage>;
   getByReference(reference: ProviderReference): Promise<MessageSummary | null>;
   inTransaction(tx: SqlExecutor): MessagingClient;
@@ -281,7 +288,7 @@ export type MessageSettlement =
   | { state: "expired" }
   | { state: "fallback"; errorCode: "CHANNEL_UNAVAILABLE" }
   | { state: "sent"; reference: ProviderReference }
-  | { state: "failed"; errorCode: "PERMANENT_FAILURE" | "MESSAGE_NOT_SENT" }
+  | { state: "failed"; errorCode: "PERMANENT_FAILURE" | "MESSAGE_NOT_SENT" | `PROVIDER_${string}` }
   | {
       state: "unknown";
       errorCode: "TIMEOUT" | "SEND_FAILED" | "INVALID_REFERENCE" | "REFERENCE_CONFLICT";
@@ -297,7 +304,7 @@ export type MessageSettlement =
 export interface MessagingStore {
   readonly bound: boolean;
   schedule(tenantId: string, input: ScheduleRequest, clock?: Clock): Promise<ScheduleManyResult>;
-  get(tenantId: string, id: string): Promise<MessageSummary | null>;
+  get(tenantId: string, id: string, clock?: Clock): Promise<MessageSummary | null>;
   history(
     tenantId: string,
     id: string,
@@ -325,9 +332,10 @@ export interface MessagingStore {
   ): Promise<{ cancelled: number }>;
   list(
     tenantId: string,
-    filter: MessageFilter,
+    filter: MessageListFilter,
     limit: number,
     after: MessagePosition | null,
+    clock?: Clock,
   ): Promise<MessageSummary[]>;
   getByReference(tenantId: string, reference: ProviderReference): Promise<MessageSummary | null>;
   inTransaction(tx: SqlExecutor): MessagingStore;
@@ -361,7 +369,7 @@ function tenantClient(store: MessagingStore, tenantId: string, clock?: Clock): M
       return store.schedule(tenantId, batchRequest(input), clock);
     },
     async get(input) {
-      return store.get(tenantId, messageId(input));
+      return store.get(tenantId, messageId(input), clock);
     },
     async history(input) {
       const { id, limit, after } = parseHistory(input, tenantId);
@@ -383,12 +391,18 @@ function tenantClient(store: MessagingStore, tenantId: string, clock?: Clock): M
       return store.cancel(tenantId, parseCancellation(input), clock);
     },
     async list(input) {
-      const { filter, limit, after } = parseList(input);
-      const rows = await store.list(tenantId, filter, limit + 1, after);
+      const { filter, limit, after } = parseList(input, tenantId);
+      const rows = await store.list(tenantId, filter, limit + 1, after, clock);
       const last = rows.length > limit ? rows[limit - 1] : undefined;
       return {
         items: rows.slice(0, limit),
-        nextCursor: last ? encodeCursor({ sendAt: last.sendAt, id: last.id }) : null,
+        nextCursor: last
+          ? encodeCursor({
+              sendAt: last.sendAt,
+              id: last.id,
+              ...(filter.status ? { status: filter.status, tenantId } : {}),
+            })
+          : null,
       };
     },
     async getByReference(reference) {

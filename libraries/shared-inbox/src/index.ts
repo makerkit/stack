@@ -31,6 +31,7 @@ import type { Deliveries, DeliveryAttemptStore, SentDelivery } from "./deliverie
 export type {
   Deliveries,
   DeliveryAttemptStore,
+  DeliveryIssue,
   StoredDeliveryAttempt,
   DeliveryClaim,
   DeliveryClaimResult,
@@ -176,9 +177,14 @@ export type InboxOperation = Command["type"] | "open" | "read" | "review" | "del
 /** The operation and resource an authorization decision is about. */
 export type InboxAccessRequest = { actor: { tenantId: string; actorId: string } } & (
   | { operation: "list"; query: QueueQuery }
+  | {
+      operation: "deliver";
+      conversationId: string;
+      method: keyof Deliveries | "reportDelivery" | "reply";
+    }
   | { operation: "assign" | "handoff"; conversationId: string; assigneeId: string | null }
   | {
-      operation: Exclude<InboxOperation, "list" | "assign" | "handoff">;
+      operation: Exclude<InboxOperation, "list" | "assign" | "handoff" | "deliver">;
       conversationId: string;
     }
 );
@@ -660,8 +666,16 @@ export function createSharedInbox(options: SharedInboxOptions): SharedInboxServi
       const mayAccess = (
         tx: SharedInboxStoreTransaction,
         actor: InboxActor,
-        operation: "open" | "read" | "review" | "deliver",
-      ) => allowed(tx, { actor: actorOf(actor), operation, conversationId: actor.conversationId });
+        ...[operation, method]:
+          | ["open" | "read" | "review"]
+          | ["deliver", keyof Deliveries | "reportDelivery" | "reply"]
+      ) => {
+        const { conversationId } = actor;
+        if (operation === "deliver") {
+          return allowed(tx, { actor: actorOf(actor), operation, conversationId, method });
+        }
+        return allowed(tx, { actor: actorOf(actor), operation, conversationId });
+      };
 
       async function execute(
         tx: SharedInboxStoreTransaction,
@@ -686,7 +700,7 @@ export function createSharedInbox(options: SharedInboxOptions): SharedInboxServi
         );
         if (!permitted) throw notFound();
         const sent = command.type === "reply" ? command.delivery : undefined;
-        if (sent && !(await mayAccess(tx, command, "deliver"))) throw notFound();
+        if (sent && !(await mayAccess(tx, command, "deliver", "reply"))) throw notFound();
         const firstRoute = source
           ? await tx.lockInbound(tenantId, source.mailbox, source.eventId)
           : null;
@@ -1021,7 +1035,7 @@ export function createSharedInbox(options: SharedInboxOptions): SharedInboxServi
 
           return run("command", async (tx): Promise<DeliveryReportResult> => {
             await assertReadCommitted(tx.executor).catch(rethrowIsolation);
-            if (!(await mayAccess(tx, reporter, "deliver"))) throw notFound();
+            if (!(await mayAccess(tx, reporter, "deliver", "reportDelivery"))) throw notFound();
             const current = await tx.delivery(scopeOf(reporter), messageId);
             if (!current) throw notFound();
             const revision = expectedRevision + 1;

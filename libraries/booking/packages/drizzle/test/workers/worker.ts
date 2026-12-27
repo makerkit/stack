@@ -161,7 +161,7 @@ async function runSmoke(environment: Environment) {
     const applicationRows = createApplicationRows(schema);
 
     assert(getterCalls === 0, "Construction resolved the getter");
-    assert((await adapter.checkSchema()).version === 2, "Expected schema version 2");
+    assert((await adapter.checkSchema()).version === 3, "Expected schema version 3");
     assert(Number(getterCalls) === 1, "Schema operation did not pin one database");
 
     await database.transaction((transaction) => seedTenant(transaction, schema, tenantId));

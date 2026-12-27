@@ -98,14 +98,17 @@ function prepareBlockCommand(input: BlockCommand): BlockCommand {
     if (command.idempotency)
       command.idempotency.expiresAt = parseInstant(command.idempotency.expiresAt);
     if (command.type === "block.cancel") return command;
-    if (command.type !== "block.create") throw driverError();
-    const { block } = command;
-    if (
-      block.cancelledAt !== null ||
-      (block.reason !== null && (!block.reason || block.reason.length > 4000))
-    ) {
-      throw driverError();
+    if (command.type !== "block.create" && command.type !== "block.reschedule") throw driverError();
+    if (command.type === "block.create") {
+      const { block } = command;
+      if (
+        block.cancelledAt !== null ||
+        (block.reason !== null && (!block.reason || block.reason.length > 4000))
+      ) {
+        throw driverError();
+      }
     }
+    const { block } = command;
     block.startsAt = parseInstant(block.startsAt);
     if (block.endsAt !== null) {
       block.endsAt = parseInstant(block.endsAt);
@@ -130,7 +133,11 @@ export async function writeBlock(
   const command = prepareBlockCommand(input);
   const statement = `SELECT ${quoteSchemaName(schema)}.execute_command($1::text::jsonb) AS result`;
   const run = async (session: SqlExecutor): Promise<BlockResult> => {
-    const wire = JSON.stringify({ ...command, v: 13, now: now?.() });
+    const wire = JSON.stringify({
+      ...command,
+      v: command.type === "block.reschedule" ? 14 : 13,
+      now: now?.(),
+    });
     const { rows } = await session.query<{ result: unknown }>(statement, [wire]);
     const result = decodeRecord(rows.length === 1 ? rows[0]?.result : undefined, "block_result");
     if (result.ok === true) {

@@ -13,6 +13,7 @@ import { assertIdentifier, validationError } from "./validation.ts";
 export type IdempotencyScope =
   | "blocks.create"
   | "blocks.cancel"
+  | "blocks.reschedule"
   | "bookings.create"
   | "bookings.createRecurring"
   | "bookings.hold"

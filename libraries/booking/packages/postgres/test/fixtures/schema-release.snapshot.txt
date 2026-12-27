@@ -317,5 +317,5 @@
 
 [functions]
 {"name":"assign_event_position","arguments":"","result":"trigger","language":"plpgsql","security_definer":true,"settings":["search_path=pg_catalog, pg_temp"],"volatility":"v","strict":false,"parallel":"u","public_execute":false,"source_checksum":"6c63a1b6195d28b0817bc74fe61410b1dcdcdf406b42926cb86460df696ef2f9"}
-{"name":"execute_command","arguments":"cmd jsonb","result":"jsonb","language":"plpgsql","security_definer":false,"settings":["search_path=pg_catalog, pg_temp","TimeZone=UTC"],"volatility":"v","strict":false,"parallel":"u","public_execute":false,"source_checksum":"c72c21425f97623d7d77354b9050cf584fb8a643475c208afa6494783233d5af"}
+{"name":"execute_command","arguments":"cmd jsonb","result":"jsonb","language":"plpgsql","security_definer":false,"settings":["search_path=pg_catalog, pg_temp","TimeZone=UTC"],"volatility":"v","strict":false,"parallel":"u","public_execute":false,"source_checksum":"39c22fd36eb6bff5d4f6a158ce03e21524ff65af40b4ac5b6da890f3f2b462a4"}
 {"name":"flush_booking_event","arguments":"","result":"trigger","language":"plpgsql","security_definer":true,"settings":["search_path=pg_catalog, pg_temp"],"volatility":"v","strict":false,"parallel":"u","public_execute":false,"source_checksum":"25e58e748456a679055f012d339bae5eb8ee1d70465e251bd22ec32a973754eb"}

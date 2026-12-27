@@ -94,10 +94,17 @@ const timeOff = await tenant.blocks.list({
   resourceId: resource.id,
   range: { from: nextMonday, to: followingDay },
 });
+await closures.reschedule({
+  id: lunch.id,
+  startsAt: visitDate + "T12:30:00Z",
+  endsAt: visitDate + "T13:30:00Z",
+});
 await closures.cancel({ id: lunch.id });
 ```
 
 Every placement respects blocks, including manual visits. Booking refuses a closure with `SLOT_UNAVAILABLE` if it overlaps another active closure, a buffered booking, a pending approval or a live hold. A block consumes no booking quota, invokes no booking callbacks and never appears in booking lists or history.
+
+To display several staff calendars, pass `resourceIds` with 1–100 IDs instead of `resourceId`. Authorize every requested resource. Reordering or repeating IDs keeps the same cursor scope. A reschedule replaces both bounds together on the same resource, preserving the block ID and reason. A conflict leaves the old interval intact. A cancelled block or archived resource cannot be rescheduled.
 
 Lists return active intervals overlapping the supplied range, ordered by start then ID. Authorize both reads in your app. The ordinary list omits the optional private reason (1 to 4,000 UTF-16 code units). Staff reads and writes return the reason or `null`.
 
@@ -459,7 +466,7 @@ const approved = await tenant.bookings.approve(
 
 ### Idempotency
 
-Keys are scoped by tenant and operation (`blocks.create`, `blocks.cancel`, `bookings.create`, `bookings.hold`, `bookings.confirm`, `bookings.approve`, `bookings.reject`, `bookings.cancel`, `bookings.reschedule`, `bookings.createRecurring`). Successful claims last 24 hours from the service operation clock; failures leave no claim. Active-claim lookup uses adapter wall time. If a keyed operation’s expiry is already in the past because its service clock lags, it fails with `VALIDATION_FAILED` / `idempotency_clock_skew`. Give the adapter the service's clock (`memoryAdapter({ clock })`, `postgresAdapter(executor, { clock })`), or keep the service clock aligned with adapter time. Expired claims stop replaying even before purge; reuse then represents a new attempt.
+Keys are scoped by tenant and operation (`blocks.create`, `blocks.reschedule`, `blocks.cancel`, `bookings.create`, `bookings.hold`, `bookings.confirm`, `bookings.approve`, `bookings.reject`, `bookings.cancel`, `bookings.reschedule`, `bookings.createRecurring`). Successful claims last 24 hours from the service operation clock; failures leave no claim. Active-claim lookup uses adapter wall time. If a keyed operation’s expiry is already in the past because its service clock lags, it fails with `VALIDATION_FAILED` / `idempotency_clock_skew`. Give the adapter the service's clock (`memoryAdapter({ clock })`, `postgresAdapter(executor, { clock })`), or keep the service clock aligned with adapter time. Expired claims stop replaying even before purge; reuse then represents a new attempt.
 
 Hash version 1 is lowercase SHA-256 of UTF-8 canonical JSON. Object keys sort recursively in UTF-16 order; array order is preserved. Instants normalize to UTC milliseconds. Omitted attendees and metadata become `[]` and `{}` (including attendee metadata). Other absent optional fields are omitted. Explicit resource, duration, attendee optional fields, cancellation reason and caller `expectedVersion` remain distinguishable from omission. Raw validated metadata is hashed before schema transformation. Create hashes booking type, start, attendees, metadata and supplied resource/duration; cancel hashes ID and supplied reason; reschedule hashes ID and normalized destination start. An explicit policy duration, manual placement and each enabled permission (`allowStarted`, `allowEnded`) also count toward request identity. Replacement hours and gaps are configuration, so a successful request replays when they change. Keys, tenant (already scoped), generated IDs/events, clock, resolved configuration and transaction handles are excluded.
 

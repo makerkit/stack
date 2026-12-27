@@ -12,6 +12,7 @@ import {
   assertString,
   parseField,
   snapshotInput,
+  snapshotArray,
   validationError,
 } from "../internal/validation.ts";
 import type { MetadataSchemas } from "../metadata.ts";
@@ -45,12 +46,18 @@ export interface CancelBlockInput {
   idempotencyKey?: string;
 }
 
-export interface ListBlocksInput {
-  resourceId: string;
+export interface RescheduleBlockInput extends CancelBlockInput {
+  startsAt: InstantInput;
+  endsAt: InstantInput | null;
+}
+export type ListBlocksInput = (
+  | { resourceId: string; resourceIds?: never }
+  | { resourceIds: readonly string[]; resourceId?: never }
+) & {
   range: InstantRangeInput;
   cursor?: string;
   limit?: number;
-}
+};
 
 export interface BlocksNamespace<Tx = never> {
   /** Active closures overlapping [from, to), ordered by start, then ID. */
@@ -61,6 +68,8 @@ export interface StaffBlocksNamespace<Tx = never> extends BlocksNamespace<Tx> {
   list(input: ListBlocksInput, options?: OperationOptions<Tx>): Promise<Page<ResourceBlock>>;
   /** Occupy all seats, refusing collisions with active blocks and buffered bookings. */
   create(input: CreateBlockInput, options?: OperationOptions<Tx>): Promise<ResourceBlock>;
+  /** Move or resize a closure on its current resource. */
+  reschedule(input: RescheduleBlockInput, options?: OperationOptions<Tx>): Promise<ResourceBlock>;
   /** Release the entire closure. Repeated cancellation returns its original cancellation time. */
   cancel(input: CancelBlockInput, options?: OperationOptions<Tx>): Promise<ResourceBlock>;
 }
@@ -90,6 +99,40 @@ function blockFromResult(result: BlockResult, startsAt?: string) {
   throw invalidCommandResult();
 }
 
+function blockResources(filter: ListBlocksInput) {
+  const single = "resourceId" in filter;
+  const multiple = "resourceIds" in filter;
+  if (single === multiple) throw validationError("invalid_input", undefined, ["resourceIds"]);
+  if (single) {
+    assertIdentifier(filter.resourceId, ["resourceId"]);
+    validateText(filter.resourceId, "resourceId");
+    return [filter.resourceId];
+  }
+  const ids = snapshotArray(filter.resourceIds, ["resourceIds"], (length) => {
+    if (!length || length > 100) throw validationError("out_of_range", length, ["resourceIds"]);
+  }).map((id, i) => {
+    assertIdentifier(id, ["resourceIds", i]);
+    validateText(id, "resourceIds");
+    return id;
+  });
+  return [...new Set(ids)].sort();
+}
+
+async function resourceFilter(ids: string[]) {
+  if (ids.length === 1) return { resourceId: ids[0]! };
+  // Keep a page of long identifiers within the cursor size limit.
+  const bytes = new TextEncoder().encode(JSON.stringify(ids));
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return { resourceIds: Array.from(new Uint8Array(digest)).join(".") };
+}
+
+function bounds(startsAt: InstantInput, endsAt: InstantInput | null) {
+  const start = parseField(startsAt, ["startsAt"], parseInstant);
+  const end = endsAt === null ? null : parseField(endsAt, ["endsAt"], parseInstant);
+  if (end !== null && end <= start) throw validationError("invalid_interval", end, ["endsAt"]);
+  return { startsAt: start, endsAt: end };
+}
+
 async function listBlocks<Tx>(
   context: Context<Tx>,
   tenantId: string,
@@ -99,28 +142,28 @@ async function listBlocks<Tx>(
 ): Promise<Page<ResourceBlock>> {
   validateText(tenantId, "tenantId");
   const filter = snapshotInput(input);
-  const { resourceId } = filter;
-  assertIdentifier(resourceId, ["resourceId"]);
-  validateText(resourceId, "resourceId");
+  const resourceIds = blockResources(filter);
   const { from, to } = snapshotInput(filter.range, ["range"]);
   const range = parseField({ startsAt: from, endsAt: to }, ["range"], parseInterval);
   const { limit, cursor } = validatePagination(filter);
+  const operationOptions = validateOperationOptions(context, options);
+  const identity = await resourceFilter(resourceIds);
   const scope = {
     collection: "blocks" as const,
     tenantId,
-    filters: normalizeFilters({ resourceId, ...range }),
+    filters: normalizeFilters({ ...identity, ...range }),
   };
   const after = cursor === undefined ? undefined : decode(cursor, scope);
   const { blocks } = await requireBlocks(context).read(
     {
       tenantId,
-      resourceIds: [resourceId],
+      resourceIds,
       range,
       includeReason,
       limit: limit + 1,
       ...(after === undefined ? {} : { after: { startsAt: after.startsAt!, id: after.id } }),
     },
-    validateOperationOptions(context, options),
+    operationOptions,
   );
   const items = blocks.slice(0, limit);
   const last = items.at(-1);
@@ -166,9 +209,7 @@ export function createStaffBlocks<Tx>(
       assertIdentifier(resourceId, ["resourceId"]);
       validateText(resourceId, "resourceId");
       validateKey(idempotencyKey);
-      const start = parseField(startsAt, ["startsAt"], parseInstant);
-      const end = endsAt === null ? null : parseField(endsAt, ["endsAt"], parseInstant);
-      if (end !== null && end <= start) throw validationError("invalid_interval", end, ["endsAt"]);
+      const { startsAt: start, endsAt: end } = bounds(startsAt, endsAt);
       if (reason !== undefined) {
         assertString(reason, ["reason"]);
         validateText(reason, "reason");
@@ -190,6 +231,27 @@ export function createStaffBlocks<Tx>(
         scope,
       );
       return blockFromResult(result, start);
+    },
+    async reschedule(input, options) {
+      validateText(tenantId, "tenantId");
+      const store = requireBlocks(context);
+      const { id, startsAt, endsAt, idempotencyKey } = snapshotInput(input);
+      assertIdentifier(id, ["id"]);
+      validateText(id, "id");
+      validateKey(idempotencyKey);
+      const scope = validateOperationOptions(context, options);
+      const block = { id, ...bounds(startsAt, endsAt) };
+      const idempotency = await createIdempotency(
+        createOperationContext(context, tenantId),
+        "blocks.reschedule",
+        idempotencyKey,
+        block,
+      );
+      const result = await store.write(
+        { type: "block.reschedule", tenantId, idempotency, block },
+        scope,
+      );
+      return blockFromResult(result, block.startsAt);
     },
     async cancel(input, options) {
       validateText(tenantId, "tenantId");

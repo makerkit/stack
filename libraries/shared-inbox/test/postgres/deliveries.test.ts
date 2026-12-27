@@ -205,7 +205,7 @@ describeWithDatabase("managed inbox delivery races", () => {
     });
   });
 
-  test("two retries create a single new attempt and an already routed receipt cannot update its successor", async () => {
+  test("two retries create a single new attempt and a late read cancels the queued successor", async () => {
     for (const race of ["retry", "receipt"]) {
       const inbox = client(root);
       const { actor, messageId, lease } = await claim(inbox, race);
@@ -225,17 +225,82 @@ describeWithDatabase("managed inbox delivery races", () => {
         await racing.waiting;
         return racing;
       });
-      expect(await result).toEqual({ status: race === "retry" ? "duplicate" : "stale" });
+      expect(await result).toEqual({ status: race === "retry" ? "duplicate" : "recorded" });
       expect(
         (await root.query(`SELECT * FROM ${jobs} WHERE message_id=$1`, [messageId])).rows,
       ).toHaveLength(2);
       expect(await inbox.deliveries.get(actor, messageId)).toMatchObject({
-        status: "queued",
+        status: race === "retry" ? "queued" : "cancelled",
         attempt: 2,
-        revision: 3,
+        revision: race === "retry" ? 3 : 4,
         receipt: null,
       });
     }
+  });
+
+  test("a late delivery committed before a waiting claim suppresses the queued resend", async () => {
+    const inbox = client(root);
+    const { actor, messageId, lease } = await claim(inbox, "late-delivery");
+    const reference = { mailbox: "sms", providerId: "late-delivery" };
+    await inbox.deliveries.settle(actor, lease, { status: "sent", reference });
+    await inbox.deliveries.receipt(actor, {
+      status: "failed",
+      reference,
+      error: { code: "131047" },
+    });
+    expect(
+      (await inbox.deliveries.list(actor, { status: "failed" })).items.some(
+        (row) => row.messageId === messageId,
+      ),
+    ).toBe(true);
+    await inbox.deliveries.retry(actor, { messageId, expectedRevision: 3 });
+    const { result } = await root.transaction(async (tx) => {
+      const api = inbox.inTransaction(tx).deliveries;
+      expect(await api.receipt(actor, { status: "delivered", reference })).toEqual({
+        status: "recorded",
+      });
+      const contender = blocked(client(other).deliveries.claim(actor, { messageId }));
+      await contender.waiting;
+      return contender;
+    });
+    expect(await result).toEqual({ status: "settled", outcome: "cancelled" });
+  });
+
+  test("an earlier read cannot recall a committed claim but fences future retries", async () => {
+    const inbox = client(root);
+    const { actor, messageId, lease } = await claim(inbox, "claimed-again");
+    const reference = { mailbox: "sms", providerId: "claimed-again" };
+    await inbox.deliveries.settle(actor, lease, { status: "failed", reference });
+    await inbox.deliveries.retry(actor, { messageId, expectedRevision: 2 });
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const winner = client(root, {
+      async authorize(request) {
+        if (request.operation === "deliver" && request.method === "claim") {
+          entered.resolve();
+          await resume.promise;
+        }
+        return true;
+      },
+    }).deliveries.claim(actor, { messageId });
+    await entered.promise;
+    const contender = blocked(
+      client(other).deliveries.receipt(actor, { status: "read", reference }),
+    );
+    try {
+      await contender.waiting;
+    } finally {
+      resume.resolve();
+    }
+    const next = await winner;
+    if (next.status !== "claimed") throw new Error("Expected claim");
+    expect(await contender.result).toEqual({ status: "recorded" });
+    expect(await inbox.deliveries.settle(actor, next, { status: "failed" })).toEqual({
+      status: "recorded",
+    });
+    expect(
+      await inbox.deliveries.retry(actor, { messageId, expectedRevision: next.revision + 1 }),
+    ).toEqual({ status: "stale" });
   });
 
   test("a retry waiting behind delayed acceptance cannot enqueue another send", async () => {

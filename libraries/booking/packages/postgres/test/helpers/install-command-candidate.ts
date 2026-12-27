@@ -1,10 +1,10 @@
 import { migrate } from "./session.ts";
 import type { MigrationClient } from "./session.ts";
-import { resourceBlocksSource } from "../../src/internal/resource-blocks-source.ts";
+import { rescheduleBlockSource } from "../../src/internal/reschedule-block-source.ts";
 
 /** Extract the latest command definition for tests that inject a failure into its body. */
 export function readCommandCandidate(): string {
-  const definition = resourceBlocksSource.match(
+  const definition = rescheduleBlockSource.match(
     /CREATE OR REPLACE FUNCTION __BOOKING_SCHEMA__\.execute_command[\s\S]+?\$command\$;/,
   );
   if (!definition) throw new Error("Cannot find execute_command in the latest migration");

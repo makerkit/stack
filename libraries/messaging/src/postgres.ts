@@ -1,4 +1,5 @@
 import { isStackError } from "@makerkit/stack-kit";
+import { parseCancellation } from "./validation.ts";
 import { routingMigration } from "./routing-migration.ts";
 import { lifecycleMigration } from "./migration.ts";
 import { claim, decide, settle } from "./dispatch.ts";
@@ -24,7 +25,7 @@ import {
 } from "@makerkit/stack-kit/sql";
 import type { SqlExecutor, SqlFragment } from "@makerkit/stack-kit/sql";
 import { MessagingError, rootRequired } from "./errors.ts";
-import type { MessageEvent, MessageFilter, MessageSummary, MessagingStore } from "./index.ts";
+import type { MessageEvent, MessageListFilter, MessageSummary, MessagingStore } from "./index.ts";
 
 export const defaultSchema = "messaging";
 
@@ -76,6 +77,17 @@ CREATE INDEX message_ready ON __SCHEMA__.message (available_at, tenant_id, id)
     },
     lifecycleMigration,
     routingMigration,
+    {
+      version: 4,
+      name: "0004_delivery_recovery",
+      sql: `
+ALTER TABLE __SCHEMA__.message DROP CONSTRAINT message_error_check,
+  ADD CONSTRAINT message_error_check CHECK (last_error_code COLLATE "C" ~ '^[A-Z][A-Z0-9_]{0,63}$'
+    OR (status='failed' AND last_error_code COLLATE "C" ~ '^PROVIDER_[A-Za-z0-9][A-Za-z0-9_.-]{0,54}$'));
+CREATE INDEX message_issues ON __SCHEMA__.message (tenant_id, send_at DESC, id DESC)
+  WHERE status IN ('failed','unknown','sending') OR receipt_status='failed';
+`,
+    },
   ],
 });
 
@@ -84,18 +96,21 @@ export interface PostgresMessagingStoreOptions {
   readonly schema?: string;
 }
 
-function selection(filter: MessageFilter): SqlFragment {
+function selection(filter: MessageListFilter): SqlFragment {
   const recipient =
     filter.recipientId === undefined ? sql`` : sql`AND recipient_id = ${filter.recipientId}`;
   const topics =
     filter.topics === undefined
       ? sql``
       : sql`AND topic IN (${joinSql(filter.topics.map((topic) => sql`${topic}`))})`;
-  return sql`subject = ${filter.subject} ${recipient} ${topics}`;
+  const subject = filter.subject === undefined ? sql`TRUE` : sql`subject=${filter.subject}`;
+  return sql`${subject} ${recipient} ${topics}`;
 }
 
+// A later poll or reconciliation persists the expired lease.
+const expiredSend = sql`(status='sending' AND available_at<=t.now)`;
 const summary = sql`
-  id, recipient_id AS "recipientId", coalesce(event_key,schedule_key) AS key, subject, topic, channel, status,
+  id, recipient_id AS "recipientId", coalesce(event_key,schedule_key) AS key, subject, topic, channel, CASE WHEN ${expiredSend} THEN 'unknown' ELSE status END AS status,
   coalesce(channels, jsonb_build_array(channel)) AS channels,
   to_char(send_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sendAt",
   schedule_key AS "scheduleKey",to_json(schedule_version) AS version,
@@ -104,7 +119,7 @@ const summary = sql`
   CASE WHEN status='pending' THEN to_char(available_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END AS "nextAttemptAt",
   CASE WHEN receipt_status IS NOT NULL THEN json_build_object('status',receipt_status,
     'at',to_char(receipt_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) END AS receipt,
-  attempts, last_error_code AS "lastErrorCode",
+  attempts, CASE WHEN ${expiredSend} THEN 'LEASE_EXPIRED' ELSE last_error_code END AS "lastErrorCode",
   CASE WHEN mailbox IS NOT NULL
     THEN json_build_object('mailbox', mailbox, 'providerId', provider_id)
   END AS reference`;
@@ -182,12 +197,12 @@ function createStore(executor: SqlExecutor, schema: string, bound: boolean): Mes
         throw new MessagingError("CONFLICT", "The provider reference belongs to another message.");
       }
     },
-    get(tenantId, id) {
+    get(tenantId, id, clock) {
       return onSession(async () => {
         const [row] = await run<MessageSummary>(
           executor,
           sql`
-            SELECT ${summary} FROM ${table}
+            SELECT ${summary} FROM ${table},(SELECT ${nowSql(clock?.now() ?? null)} AS now) t
             WHERE tenant_id = ${tenantId} AND id = ${id}`,
         );
         return row ?? null;
@@ -240,7 +255,9 @@ function createStore(executor: SqlExecutor, schema: string, bound: boolean): Mes
         return { status: "duplicate", id: existing.id };
       });
     },
-    cancel(tenantId, input, clock) {
+    async cancel(tenantId, request, clock) {
+      // Capture the complete selector before waiting for a transaction or subject lock.
+      const input = parseCancellation(request);
       const cancel = async (tx: SqlExecutor, filter: SqlFragment) => {
         const [result] = await run<{ count: string | number }>(
           tx,
@@ -271,16 +288,20 @@ function createStore(executor: SqlExecutor, schema: string, bound: boolean): Mes
         return cancel(tx, selection(input));
       });
     },
-    list(tenantId, filter, limit, after) {
+    list(tenantId, filter, limit, after, clock) {
       return onSession(async () => {
+        let issue = sql``;
+        if (filter.status === "unknown") issue = sql`AND (status='unknown' OR ${expiredSend})`;
+        if (filter.status === "failed")
+          issue = sql`AND (status='failed' OR receipt_status='failed')`;
         const older = after
           ? sql`AND (send_at, id) < (${after.sendAt}::timestamptz, ${after.id})`
           : sql``;
         return run<MessageSummary>(
           executor,
           sql`
-            SELECT ${summary} FROM ${table}
-            WHERE tenant_id = ${tenantId} AND ${selection(filter)} ${older}
+            SELECT ${summary} FROM ${table},(SELECT ${nowSql(clock?.now() ?? null)} AS now) t
+            WHERE tenant_id = ${tenantId} AND ${selection(filter)} ${issue} ${older}
             ORDER BY send_at DESC, id DESC LIMIT ${limit}`,
         );
       });
@@ -290,7 +311,7 @@ function createStore(executor: SqlExecutor, schema: string, bound: boolean): Mes
         const [row] = await run<MessageSummary>(
           executor,
           sql`
-            SELECT ${summary} FROM ${table}
+            SELECT ${summary} FROM ${table},(SELECT statement_timestamp() AS now) t
             WHERE tenant_id = ${tenantId} AND mailbox = ${reference.mailbox} AND provider_id = ${reference.providerId}`,
         );
         return row ?? null;

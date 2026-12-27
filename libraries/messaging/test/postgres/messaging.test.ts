@@ -777,6 +777,34 @@ describe.skipIf(!connectionString)("Messaging on independent PostgreSQL sessions
     expect(await peer.get({ id })).toMatchObject({ status: "sent", channel: "sms", attempts: 2 });
   });
 
+  test("reconciliation of a crashed send fences the expired worker and persists both events", async () => {
+    const { id } = await north.publish(input);
+    await firstStore.claim("crashed", clock.now(), 120000);
+    expect(await peer.reconcile({ id, status: "failed" })).toEqual({ status: "stale" });
+    clock.advance(120000);
+    expect((await peer.list({ status: "unknown" })).items).toMatchObject([
+      { id, status: "unknown" },
+    ]);
+    const { pending } = await left.transaction(async (tx) => {
+      expect(await north.inTransaction(tx).reconcile({ id, status: "failed" })).toEqual({
+        status: "recorded",
+      });
+      const pending = secondStore.settle(
+        "crashed",
+        { state: "sent", reference: { mailbox: "support", providerId: "late" } },
+        clock,
+      );
+      await waitForBlock(tx, waitingPid);
+      return { pending };
+    });
+    expect(await pending).toMatchObject({ status: "lease_lost" });
+    expect((await north.history({ id })).items.map((r) => r.type).slice(-2)).toEqual([
+      "unknown",
+      "reconciled",
+    ]);
+    expect((await peer.list({ status: "unknown" })).items).toEqual([]);
+  });
+
   test("v2 upgrade preserves accepted history and counts the original admission across channels", async () => {
     const old = schema + "_v2";
     try {

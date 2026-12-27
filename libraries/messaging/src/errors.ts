@@ -45,6 +45,25 @@ export class ChannelUnavailableError extends StackError<"CHANNEL_UNAVAILABLE"> {
 export const isChannelUnavailableError: ErrorGuard<ChannelUnavailableError> =
   createErrorGuard<ChannelUnavailableError>("ChannelUnavailableError");
 
+/** Definite provider refusal. Never use this for timeouts or missing acknowledgements. */
+export class MessageRejectedError extends StackError<"MESSAGE_REJECTED"> {
+  override readonly name = "MessageRejectedError";
+  readonly providerCode: string;
+  constructor(providerCode: string) {
+    super("MESSAGE_REJECTED", "The provider refused the message.");
+    this.providerCode = safeProviderCode(providerCode);
+  }
+}
+
+// Bad diagnostics must not lose a definite refusal.
+export function safeProviderCode(value: unknown): string {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,54}$/u.test(value)
+    ? value
+    : "REJECTED";
+}
+export const isMessageRejectedError: ErrorGuard<MessageRejectedError> =
+  createErrorGuard<MessageRejectedError>("MessageRejectedError");
+
 export function invalidInput(path: string, reason: string): MessagingError {
   return new MessagingError("INVALID_INPUT", `Invalid ${path}.`, { details: { path, reason } });
 }

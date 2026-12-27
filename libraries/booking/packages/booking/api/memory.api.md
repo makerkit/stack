@@ -632,12 +632,21 @@ interface CancelBlockInput {
   id: string;
   idempotencyKey?: string;
 }
-interface ListBlocksInput {
+interface RescheduleBlockInput extends CancelBlockInput {
+  startsAt: InstantInput;
+  endsAt: InstantInput | null;
+}
+type ListBlocksInput = ({
   resourceId: string;
+  resourceIds?: never;
+} | {
+  resourceIds: readonly string[];
+  resourceId?: never;
+}) & {
   range: InstantRangeInput;
   cursor?: string;
   limit?: number;
-}
+};
 interface BlocksNamespace<Tx = never> {
   /** Active closures overlapping [from, to), ordered by start, then ID. */
   list(input: ListBlocksInput, options?: OperationOptions<Tx>): Promise<Page<BlockInterval>>;
@@ -646,6 +655,8 @@ interface StaffBlocksNamespace<Tx = never> extends BlocksNamespace<Tx> {
   list(input: ListBlocksInput, options?: OperationOptions<Tx>): Promise<Page<ResourceBlock>>;
   /** Occupy all seats, refusing collisions with active blocks and buffered bookings. */
   create(input: CreateBlockInput, options?: OperationOptions<Tx>): Promise<ResourceBlock>;
+  /** Move or resize a closure on its current resource. */
+  reschedule(input: RescheduleBlockInput, options?: OperationOptions<Tx>): Promise<ResourceBlock>;
   /** Release the entire closure. Repeated cancellation returns its original cancellation time. */
   cancel(input: CancelBlockInput, options?: OperationOptions<Tx>): Promise<ResourceBlock>;
 }
@@ -655,6 +666,9 @@ type BlockCommand = {
 } & ({
   type: "block.create";
   block: ResourceBlock;
+} | {
+  type: "block.reschedule";
+  block: Pick<ResourceBlock, "id" | "startsAt" | "endsAt">;
 } | {
   type: "block.cancel";
   id: string;
@@ -1149,5 +1163,5 @@ interface BookingAdapter<in out Tx = never> {
 type AdapterTransaction<A> = A extends BookingAdapter<infer Tx> ? Tx : never;
 /** Current major adapter contract version, declared by every adapter implementation. */
 declare const ADAPTER_CONTRACT_VERSION: 1;
-export { UpdateResourceInput as $, CancelBlockInput as A, ListRescheduleAvailabilityInput as At, CreateScheduleInput as B, StartedBookingOptions as Bt, parseInstant as C, RecurringBookingResult as Ct, toEpochMs as D, CheckAvailabilityInput as Dt, parseTimeZone as E, AvailabilityNamespace as Et, AnyBookingClient as F, MutationOptions as Ft, SchedulesNamespace as G, GetScheduleInput as H, BookingClient as I, OperationOptions as It, ArchiveResourceInput as J, SetScheduleOverridesInput as K, BookingConfig as L, PlacementOptions as Lt, ListBlocksInput as M, BookingMetadataInput as Mt, ResourceBlock as N, BookingMetadataOutput as Nt, BlockInterval as O, InstantRangeInput as Ot, StaffBlocksNamespace as P, MetadataSchemas as Pt, ResourcesNamespace as Q, BookingService as R, ScheduleInput as Rt, fromEpochMs as S, ListBookingsInput as St, parsePlainDate as T, RescheduleBookingInput as Tt, ListSchedulesInput as U, DeleteScheduleInput as V, RemoveScheduleOverridesInput as W, GetResourceInput as X, CreateResourceInput as Y, ListResourcesInput as Z, CommandIdempotency as _, ConfirmBookingInput as _t, BlockQuery as a, BookingTypesNamespace as at, IdempotencyRecord as b, GetBookingInput as bt, BlockedRange as c, ListBookingTypesInput as ct, BookingCommandType as d, BookingHooks as dt, ExpireHoldsInput as et, BookingLimitPeriods as f, ApproveBookingInput as ft, CommandFailureReason as g, CancelBookingInput as gt, CommandFailure as h, BookingsNamespace as ht, BlockCommand as i, AssignmentInput as it, CreateBlockInput as j, LocalDateRangeInput as jt, BlocksNamespace as k, ListAvailabilityInput as kt, BookingAdapter as l, UpdateBookingTypeInput as lt, COMMAND_FAILURE_REASONS as m, BookingHistoryInput as mt, AdapterTransaction as n, PurgeExpiredIdempotencyKeysInput as nt, BlockResult as o, CreateBookingTypeInput as ot, BookingReads as p, AttendeeInput as pt, UpdateScheduleInput as q, BOOKING_COMMAND_TYPES as r, ArchiveBookingTypeInput as rt, BlockStore as s, GetBookingTypeInput as st, ADAPTER_CONTRACT_VERSION as t, MaintenanceNamespace as tt, BookingCommand as u, BookingHookContext as ut, CommandResult as v, CreateBookingInput as vt, parseInterval as w, RejectBookingInput as wt, IntervalMs as x, HoldBookingInput as xt, CommandSuccess as y, CreateRecurringBookingInput as yt, createBooking as z, SchedulingPolicy as zt };
+export { ResourcesNamespace as $, CancelBlockInput as A, ListAvailabilityInput as At, createBooking as B, SchedulingPolicy as Bt, parseInstant as C, ListBookingsInput as Ct, toEpochMs as D, AvailabilityNamespace as Dt, parseTimeZone as E, RescheduleBookingInput as Et, StaffBlocksNamespace as F, MetadataSchemas as Ft, RemoveScheduleOverridesInput as G, DeleteScheduleInput as H, AnyBookingClient as I, MutationOptions as It, UpdateScheduleInput as J, SchedulesNamespace as K, BookingClient as L, OperationOptions as Lt, ListBlocksInput as M, LocalDateRangeInput as Mt, RescheduleBlockInput as N, BookingMetadataInput as Nt, BlockInterval as O, CheckAvailabilityInput as Ot, ResourceBlock as P, BookingMetadataOutput as Pt, ListResourcesInput as Q, BookingConfig as R, PlacementOptions as Rt, fromEpochMs as S, HoldBookingInput as St, parsePlainDate as T, RejectBookingInput as Tt, GetScheduleInput as U, CreateScheduleInput as V, StartedBookingOptions as Vt, ListSchedulesInput as W, CreateResourceInput as X, ArchiveResourceInput as Y, GetResourceInput as Z, CommandIdempotency as _, CancelBookingInput as _t, BlockQuery as a, AssignmentInput as at, IdempotencyRecord as b, CreateRecurringBookingInput as bt, BlockedRange as c, GetBookingTypeInput as ct, BookingCommandType as d, BookingHookContext as dt, UpdateResourceInput as et, BookingLimitPeriods as f, BookingHooks as ft, CommandFailureReason as g, BookingsNamespace as gt, CommandFailure as h, BookingHistoryInput as ht, BlockCommand as i, ArchiveBookingTypeInput as it, CreateBlockInput as j, ListRescheduleAvailabilityInput as jt, BlocksNamespace as k, InstantRangeInput as kt, BookingAdapter as l, ListBookingTypesInput as lt, COMMAND_FAILURE_REASONS as m, AttendeeInput as mt, AdapterTransaction as n, MaintenanceNamespace as nt, BlockResult as o, BookingTypesNamespace as ot, BookingReads as p, ApproveBookingInput as pt, SetScheduleOverridesInput as q, BOOKING_COMMAND_TYPES as r, PurgeExpiredIdempotencyKeysInput as rt, BlockStore as s, CreateBookingTypeInput as st, ADAPTER_CONTRACT_VERSION as t, ExpireHoldsInput as tt, BookingCommand as u, UpdateBookingTypeInput as ut, CommandResult as v, ConfirmBookingInput as vt, parseInterval as w, RecurringBookingResult as wt, IntervalMs as x, GetBookingInput as xt, CommandSuccess as y, CreateBookingInput as yt, BookingService as z, ScheduleInput as zt };
 ```

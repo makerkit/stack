@@ -15,7 +15,7 @@ type ProviderReference = {
 /** Redact sensitive content before submitting a provider error. */
 type ProviderError = {
   code: string;
-  message: string;
+  message?: string;
 };
 type SentDelivery = {
   status: "sent";
@@ -44,7 +44,7 @@ type ManagedDelivery = InboxScope & {
   messageId: string;
   attempt: number;
   revision: number;
-  status: DeliveryStatus | "sending";
+  status: DeliveryStatus | "sending" | "cancelled";
   reference: ProviderReference | null;
   error: ProviderError | null;
   receipt: ProviderReceipt | null;
@@ -62,11 +62,20 @@ type DeliveryClaimResult = DeliveryClaim | {
   status: "in_flight";
 } | {
   status: "settled";
-  outcome: SendOutcome["status"];
+  outcome: SendOutcome["status"] | "cancelled";
 } | {
   status: "stale";
 };
+type DeliveryIssue = "unknown" | "failed";
+type DeliveryPosition = {
+  conversationId: string;
+  messageId: string;
+};
 interface Deliveries {
+  /** Latest managed attempts only. Unknown includes expired sends, failed includes failed receipts. */
+  list(actor: Pick<InboxActor, "actorId">, input: PageOptions & {
+    status: DeliveryIssue;
+  }): Promise<Page<ManagedDelivery>>;
   get(actor: InboxActor, messageId: string): Promise<ManagedDelivery | null>;
   /** Pass the queued job key to fence out late jobs after an explicit retry. */
   claim(actor: InboxActor, input: {
@@ -101,6 +110,9 @@ type StoredDeliveryAttempt = ManagedDelivery & {
 interface DeliveryAttemptStore {
   now(): Promise<Date>;
   latest(scope: InboxScope, messageId: string): Promise<StoredDeliveryAttempt | null>;
+  attempt(scope: InboxScope, messageId: string, attempt: number): Promise<StoredDeliveryAttempt | null>;
+  hasDelivered(scope: InboxScope, messageId: string): Promise<boolean>;
+  issues(tenantId: string, status: DeliveryIssue, now: Date, after: DeliveryPosition | null, limit: number): Promise<StoredDeliveryAttempt[]>;
   resolve(tenantId: string, reference: ProviderReference): Promise<{
     conversationId: string;
     messageId: string;
@@ -349,11 +361,15 @@ export type InboxAccessRequest = {
   operation: "list";
   query: QueueQuery;
 } | {
+  operation: "deliver";
+  conversationId: string;
+  method: keyof Deliveries | "reportDelivery" | "reply";
+} | {
   operation: "assign" | "handoff";
   conversationId: string;
   assigneeId: string | null;
 } | {
-  operation: Exclude<InboxOperation, "list" | "assign" | "handoff">;
+  operation: Exclude<InboxOperation, "list" | "assign" | "handoff" | "deliver">;
   conversationId: string;
 });
 /** What the host's one authorization hook receives, discriminated by `operation`. */
@@ -488,5 +504,5 @@ export interface SharedInboxService {
   forTenant(tenantId: string): SharedInboxClient;
 }
 export declare function createSharedInbox(options: SharedInboxOptions): SharedInboxService;
-export type { ApprovalLink, Deliveries, DeliveryAttemptStore, DeliveryClaim, DeliveryClaimResult, DeliveryRevision, ManagedDelivery, ProviderError, ProviderReceipt, ProviderReference, ReplyApprovalsOptions, SendOutcome, SentDelivery, SharedInboxErrorCode, StoredDeliveryAttempt };
+export type { ApprovalLink, Deliveries, DeliveryAttemptStore, DeliveryClaim, DeliveryClaimResult, DeliveryIssue, DeliveryRevision, ManagedDelivery, ProviderError, ProviderReceipt, ProviderReference, ReplyApprovalsOptions, SendOutcome, SentDelivery, SharedInboxErrorCode, StoredDeliveryAttempt };
 ```

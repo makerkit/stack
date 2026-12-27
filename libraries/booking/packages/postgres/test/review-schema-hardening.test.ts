@@ -217,7 +217,7 @@ describe("review schema hardening (ADR-0003/0008/0016)", () => {
         }
         await expect(checkSchema({ client, schema })).rejects.toMatchObject({
           code: "SCHEMA_OUTDATED",
-          details: { reason: "allocation_exclusion_missing", actualVersion: 2 },
+          details: { reason: "allocation_exclusion_missing", actualVersion: 3 },
         });
       });
     },

@@ -11,14 +11,24 @@ import type {
   MessageSettlement,
   ProviderReference,
 } from "./index.ts";
-import { MessagingError, isChannelUnavailableError, isMessageNotSentError } from "./errors.ts";
+import {
+  isMessageRejectedError,
+  safeProviderCode,
+  MessagingError,
+  isChannelUnavailableError,
+  isMessageNotSentError,
+} from "./errors.ts";
 import { copyDecision, copyReference } from "./validation.ts";
 import { sendTimeoutMs, submissionTimeout } from "./deadline.ts";
 
-function classifyFailure(error: unknown): "unavailable" | "permanent" | "not_sent" | "unknown" {
+function classifyFailure(
+  error: unknown,
+): "unavailable" | "permanent" | "not_sent" | "unknown" | { code: `PROVIDER_${string}` } {
   // A sender may reject with any value, including a proxy or a throwing getter.
   // Never let inspection leak a second error or grant permission to retry.
   try {
+    if (isMessageRejectedError(error, "MESSAGE_REJECTED"))
+      return { code: `PROVIDER_${safeProviderCode(error.providerCode)}` };
     if (isChannelUnavailableError(error, "CHANNEL_UNAVAILABLE")) return "unavailable";
     if (isPermanentFailure(error, "PERMANENT_FAILURE")) return "permanent";
     if (isMessageNotSentError(error, "MESSAGE_NOT_SENT")) return "not_sent";
@@ -53,6 +63,7 @@ export async function attemptDelivery(
   } catch (error) {
     const failure = classifyFailure(error);
     if (timedOut()) return { state: "unknown", errorCode: "TIMEOUT" };
+    if (typeof failure === "object") return { state: "failed", errorCode: failure.code };
     if (failure === "unavailable") return { state: "fallback", errorCode: "CHANNEL_UNAVAILABLE" };
     if (failure === "permanent") return { state: "failed", errorCode: "PERMANENT_FAILURE" };
     if (failure === "not_sent") {

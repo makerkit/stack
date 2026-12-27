@@ -49,15 +49,15 @@ export const messaging = createMessaging({
 [Stack Kit](../stack-kit/README.md#executors) supplies the SQL executors,
 migration runner, clock, cursor and retry helpers. It is the only runtime dependency.
 
-### Upgrading from migrations 1 or 2
+### Upgrading a preview installation
 
 Stop scheduling, cancellation and delivery workers before applying all
 migrations. Wait for active writes and sends to finish. Deploy the new writers
-together and restart workers with the same eligibility and frequency settings. Migration 2 adds event
+together and restart workers with the same eligibility and frequency settings. Apply migrations through version 4 before publishing coded rejections. Version 4 indexes recovery queries and permits provider codes on terminal failures. Migration 2 adds event
 history and a baseline `migrated` event for older rows. Migration 3 adds
 channel history and rolling frequency limits. It uses the latest recorded
 submission start for existing sends, or the legacy change time when no start
-is available. Both migrations backfill rows under exclusive locks. Allow time
+is available. Versions 2 and 3 backfill rows under exclusive locks. Allow time
 for this on large installations. A restricted worker role needs SELECT and
 INSERT on `message_event` alongside its message permissions.
 
@@ -243,6 +243,8 @@ The sender gets `tenantId`, `recipientId`, `id`, `subject`, `topic`, `channel`,
 `idempotencyKey`. Attempts start at 1. Return the reference only on provider acceptance. Choose a stable `mailbox` covering the provider's
 ID namespace, including account or chat where needed.
 
+When the provider explicitly refuses a request, throw `new MessageRejectedError("131047")` from your sender. The worker records `failed` and `lastErrorCode: "PROVIDER_131047"`, releases the frequency slot and stops without retry or fallback. Supply a stable machine code of 1–55 ASCII letters, digits, underscores, periods or hyphens, starting with a letter or digit. Invalid details become `PROVIDER_REJECTED`. Stack Kit's `PermanentFailure` still works for an uncoded refusal. Never infer rejection from a transport failure.
+
 **Throw `MessageNotSentError` only if the request definitely never reached the
 provider.** A timeout, disconnect or missing acknowledgement is ambiguous.
 Messaging never automatically attempts another send after possible acceptance.
@@ -383,7 +385,9 @@ const sent = await messages.getByReference({
 const result = await messages.cancel({ subject, topics: ["appointment_reminder"] });
 ```
 
-`list` and bulk `cancel` require a subject. Narrow by recipient or 1–100 topics.
+For a tenant-wide recovery queue use `messages.list({ status: "unknown" })` or `messages.list({ status: "failed" })`. Failed results include failed receipts after acceptance. Inspect `receipt.status` separately. An expired sending lease appears as `unknown` on reads without another poll. The next poll or a verified reconciliation persists the expiry. An expired eligibility check is safe to repeat and stays out of this queue.
+
+Without a recovery status, `list` requires a subject. Bulk `cancel` always requires a subject. Narrow by recipient or 1–100 topics.
 Omitting topics selects all. Unknown filters and explicit `undefined` selectors
 are invalid. A single `cancel({ id })` targets only that
 publication. Cancellation returns `{ cancelled: number }` and affects pending and checking work,

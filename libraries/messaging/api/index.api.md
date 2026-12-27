@@ -110,6 +110,13 @@ export declare class ChannelUnavailableError extends StackError<"CHANNEL_UNAVAIL
   constructor();
 }
 export declare const isChannelUnavailableError: ErrorGuard<ChannelUnavailableError>;
+/** Definite provider refusal. Never use this for timeouts or missing acknowledgements. */
+export declare class MessageRejectedError extends StackError<"MESSAGE_REJECTED"> {
+  readonly name = "MessageRejectedError";
+  readonly providerCode: string;
+  constructor(providerCode: string);
+}
+export declare const isMessageRejectedError: ErrorGuard<MessageRejectedError>;
 /** Provider message IDs are unique only within their account or chat. */
 export interface ProviderReference {
   readonly mailbox: string;
@@ -184,10 +191,17 @@ export type CancelMessagesInput = {
 } | (MessageFilter & {
   readonly id?: never;
 });
-export interface ListMessagesInput extends MessageFilter {
+export type MessageListFilter = Omit<MessageFilter, "subject"> & ({
+  readonly subject: string;
+  readonly status?: "failed" | "unknown";
+} | {
+  readonly subject?: never;
+  readonly status: "failed" | "unknown";
+});
+export type ListMessagesInput = MessageListFilter & {
   readonly limit?: number;
   readonly cursor?: string | null;
-}
+};
 export interface MessagePage {
   readonly items: MessageSummary[];
   readonly nextCursor: string | null;
@@ -244,7 +258,7 @@ export interface MessagingClient {
   cancel(input: CancelMessagesInput): Promise<{
     cancelled: number;
   }>;
-  /** Newest scheduled time first. */
+  /** Newest scheduled time first. Unknown includes expired sends. Failed includes failed receipts. */
   list(input: ListMessagesInput): Promise<MessagePage>;
   getByReference(reference: ProviderReference): Promise<MessageSummary | null>;
   inTransaction(tx: SqlExecutor): MessagingClient;
@@ -300,7 +314,7 @@ export type MessageSettlement = {
   reference: ProviderReference;
 } | {
   state: "failed";
-  errorCode: "PERMANENT_FAILURE" | "MESSAGE_NOT_SENT";
+  errorCode: "PERMANENT_FAILURE" | "MESSAGE_NOT_SENT" | `PROVIDER_${string}`;
 } | {
   state: "unknown";
   errorCode: "TIMEOUT" | "SEND_FAILED" | "INVALID_REFERENCE" | "REFERENCE_CONFLICT";
@@ -318,7 +332,7 @@ export type MessageSettlement = {
 export interface MessagingStore {
   readonly bound: boolean;
   schedule(tenantId: string, input: ScheduleRequest, clock?: Clock): Promise<ScheduleManyResult>;
-  get(tenantId: string, id: string): Promise<MessageSummary | null>;
+  get(tenantId: string, id: string, clock?: Clock): Promise<MessageSummary | null>;
   history(tenantId: string, id: string, limit: number, after: string): Promise<(MessageEvent & {
     seq: string;
   })[]>;
@@ -329,7 +343,7 @@ export interface MessagingStore {
   cancel(tenantId: string, input: CancelMessagesInput, clock?: Clock): Promise<{
     cancelled: number;
   }>;
-  list(tenantId: string, filter: MessageFilter, limit: number, after: MessagePosition | null): Promise<MessageSummary[]>;
+  list(tenantId: string, filter: MessageListFilter, limit: number, after: MessagePosition | null, clock?: Clock): Promise<MessageSummary[]>;
   getByReference(tenantId: string, reference: ProviderReference): Promise<MessageSummary | null>;
   inTransaction(tx: SqlExecutor): MessagingStore;
   claim(token: string, now: Date | null, leaseMs: number, check?: boolean | "frequency"): Promise<MessageClaim>;

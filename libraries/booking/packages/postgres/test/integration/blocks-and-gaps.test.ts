@@ -292,3 +292,43 @@ it("releases holds at their deadline and rejects expired block claims without re
     }
   });
 });
+
+it("serializes a block resize with a booking and preserves the old interval on failure", async () => {
+  await withWriters(async (client, race, round) => {
+    const blocks = client.staff().blocks;
+    const original = await blocks.create({
+      resourceId,
+      startsAt: at("10:00"),
+      endsAt: at("10:30"),
+      reason: "lunch",
+    });
+    const change = { id: original.id, startsAt: at("09:15"), endsAt: null, idempotencyKey: "edit" };
+    const move = (tx: Tenant) => tx.staff().blocks.reschedule(change);
+    const book = (tx: Tenant) => tx.bookings.create(early);
+    if (round % 2 === 0) {
+      await expect(race(move, book)).rejects.toMatchObject(unavailable);
+      expect(await blocks.reschedule(change)).toEqual({
+        ...original,
+        startsAt: change.startsAt,
+        endsAt: null,
+      });
+    } else {
+      await expect(race(book, move)).rejects.toMatchObject(unavailable);
+      expect((await blocks.list({ resourceIds: [resourceId, "other"], range })).items).toEqual([
+        original,
+      ]);
+      expect(await blocks.reschedule({ ...change, startsAt: at("09:30") })).toMatchObject({
+        id: original.id,
+        reason: "lunch",
+      });
+    }
+    await expect(
+      race(
+        (tx) => tx.staff().blocks.cancel({ id: original.id }),
+        (tx) =>
+          tx.staff().blocks.reschedule({ id: original.id, startsAt: at("11:00"), endsAt: null }),
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await blocks.list({ resourceIds: [resourceId], range })).items).toEqual([]);
+  });
+}, 120000);

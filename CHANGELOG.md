@@ -2,16 +2,16 @@
 
 ## Unreleased
 
-- **[Messaging](libraries/messaging/README.md)** is a new library for contacting customers without app accounts. Schedule a reminder or replace a whole batch by version. Check consent before each attempt, set a deadline and limit how often a recipient hears from you. Use your own sender or the Twilio and Resend adapters. Only an explicit `ChannelUnavailableError` before acceptance permits fallback. Track receipts and resolve unknown submissions without sending again.
-- **[Booking](libraries/booking/README.md)** supports time off, including open-ended closures, without creating bookings or spending quotas. Set `policy.gapMinutes` on scheduled staff calls for single-seat resources. The extra gap applies once between bookings, on top of their stored buffers.
-- **[Shared Inbox](libraries/shared-inbox/README.md)** adds opt-in delivery claims, provider receipts, retries after confirmed failures and tracking for replies sent outside the queue. Existing jobs keep using `reportDelivery`.
+- **[Messaging](libraries/messaging/README.md)** is a new library for contacting customers without app accounts. Schedule a reminder or replace a whole batch by version. Check consent before each attempt, set a deadline and limit how often a recipient hears from you. Use your own sender or the Twilio and Resend adapters. Only an explicit `ChannelUnavailableError` before acceptance permits fallback. Report a coded refusal with `MessageRejectedError`, list failed or unknown messages across subjects and resolve uncertain submissions without sending again.
+- **[Booking](libraries/booking/README.md)** supports time off, including open-ended closures, without creating bookings or spending quotas. List several resources in one call and reschedule a closure without losing its ID. Set `policy.gapMinutes` on scheduled staff calls for single-seat resources. The extra gap applies once between bookings, on top of their stored buffers.
+- **[Shared Inbox](libraries/shared-inbox/README.md)** adds opt-in delivery claims, provider receipts, retries after confirmed failures and tracking for replies sent outside the queue. List expired sends, authorize each delivery method and retry failed receipts. A late delivery or read cancels a queued retry. Legacy jobs without a job key keep using `reportDelivery`.
 - **[Stack Kit](libraries/stack-kit/README.md)** serializes work across `fromPg` wrappers for the same client so a worker cannot read another transaction's uncommitted messages.
 
 ### Upgrade notes
 
-- For [Messaging](libraries/messaging/README.md#upgrading-from-migrations-1-or-2), drain scheduling, cancellation and delivery workers before applying migrations through version 3. Deploy the new writers together.
-- For Booking, upgrade the packages together, apply migration 2 and grant the server access to `resource_blocks`.
-- For Shared Inbox, apply the new migration, key managed jobs by tenant and job key, then enable `managedDeliveries`. Drain legacy jobs on their original path.
+- For [Messaging](libraries/messaging/README.md#upgrading-a-preview-installation), drain scheduling, cancellation and delivery workers before applying migrations through version 4. Deploy the new writers together.
+- For Booking, upgrade the packages together, apply migrations through version 3 and grant the server access to `resource_blocks`.
+- For Shared Inbox, apply migrations through version 3, key managed jobs by tenant and job key, then enable `managedDeliveries`. Drain legacy jobs on their original path.
 
 ## 1.1.2
 

@@ -196,7 +196,17 @@ export async function reconcile(
       WHERE tenant_id = ${tenantId} AND id = ${id} FOR UPDATE`,
   );
   if (!row) return { status: "unmatched" };
-  if (row.status !== "unknown") {
+  if (row.status === "sending") {
+    // The row lock fences a settlement. Keep expiry and resolution as distinct history events.
+    const expired = await run(
+      tx,
+      sql`WITH t AS MATERIALIZED (SELECT ${nowSql(clock?.now() ?? null)} AS now)
+      UPDATE ${table} SET status='unknown',lease=NULL,last_error_code='LEASE_EXPIRED',changed_at=t.now
+      FROM t WHERE tenant_id=${tenantId} AND id=${id} AND status='sending' AND available_at<=t.now
+      RETURNING id`,
+    );
+    if (!expired.length) return { status: "stale" };
+  } else if (row.status !== "unknown") {
     const same =
       status === "sent"
         ? row.mailbox === reference.mailbox && row.providerId === reference.providerId

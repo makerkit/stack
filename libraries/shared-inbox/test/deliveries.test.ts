@@ -160,7 +160,7 @@ test("a confirmed failed reconciliation preserves its binding and creates exactl
   expect(await api.settle(actor, next, { status: "sent", reference: provider("retry2") })).toEqual({
     status: "recorded",
   });
-  expect(await api.receipt(worker, { status: "read", reference })).toEqual({ status: "stale" });
+  expect(await api.receipt(worker, { status: "read", reference })).toEqual({ status: "recorded" });
   expect(await api.get(actor, messageId)).toMatchObject({
     status: "sent",
     revision: 6,
@@ -190,10 +190,10 @@ test("verified receipts are monotone, distinct from submission, and scoped by te
     receipt: failed,
     revision: 4,
   });
-  expect(await api.retry(actor, { messageId, expectedRevision: 4 })).toEqual({ status: "stale" });
   expect(await api.receipt(worker, { status: "delivered", reference })).toEqual({
     status: "recorded",
   });
+  expect(await api.retry(actor, { messageId, expectedRevision: 5 })).toEqual({ status: "stale" });
   expect(await api.receipt(worker, failed)).toEqual({ status: "stale" });
   expect(await api.receipt(worker, read)).toEqual({ status: "recorded" });
   expect(await api.receipt(worker, read)).toEqual({ status: "duplicate" });
@@ -378,8 +378,8 @@ test("unauthorized and malformed operations cannot alter a managed attempt", asy
     { status: "read", reference, error },
     { status: "sent" },
     { status: "unknown", reference },
-    { status: "failed", reference, error: { ...error, message: "bad\nvalue" } },
-    { status: "failed", reference, error: { ...error, message: "x".repeat(1001) } },
+    { status: "failed", reference, error: { ...error, message: 3 } },
+    { status: "failed", reference, error: { ...error, message: null } },
     { status: "sent", reference: { mailbox: "", providerId: "id" } },
   ];
   for (const event of malformed) {
@@ -458,7 +458,7 @@ test("the tenth attempt supersedes all earlier attempts and accepts its own job"
   });
 });
 
-test("out-of-order acceptance prevents resubmission without replacing the failed delivery receipt", async () => {
+test("out-of-order acceptance preserves explicit retry without replacing the failed delivery receipt", async () => {
   const { actor, messageId, claim } = await sending("late-acceptance");
   const api = inbox.deliveries;
   const reference = provider("late-acceptance");
@@ -472,8 +472,8 @@ test("out-of-order acceptance prevents resubmission without replacing the failed
     receipt: failed,
     revision: 4,
   });
-  expect(await api.retry(actor, { messageId, expectedRevision: 4 })).toEqual({ status: "stale" });
   expect(await api.receipt(worker, { status: "sent", reference })).toEqual({ status: "stale" });
+  expect(await api.retry(actor, { messageId, expectedRevision: 4 })).toEqual({ status: "queued" });
 });
 
 test("a missing queued job key cannot silently fall back to an unfenced manual claim", async () => {
@@ -529,13 +529,21 @@ test("malformed settlement credentials fail validation before any lease change",
   });
 });
 
-test("provider errors with Unicode line breaks cannot be stored as single-line details", async () => {
-  const { actor, claim } = await sending("unicode-error");
-  for (const message of ["a\u2028b", "a\u2029b"]) {
-    await expect(
-      inbox.deliveries.settle(actor, claim, { status: "unknown", error: { ...error, message } }),
-    ).rejects.toMatchObject(invalid);
-  }
+test("normalizes multiline errors and keeps codes without detail", async () => {
+  const { actor, claim, messageId } = await sending("unicode-error");
+  const api = inbox.deliveries;
+  await api.settle(actor, claim, {
+    status: "unknown",
+    error: { code: "400", message: " a\u2028b\u2029c\r\n\u0000d " },
+  });
+  expect((await api.get(actor, messageId))?.error).toEqual({ code: "400", message: "a b c d" });
+  await api.reconcile(actor, {
+    status: "failed",
+    messageId,
+    expectedRevision: 2,
+    error: { code: "400", message: " " },
+  });
+  expect((await api.get(actor, messageId))?.error).toEqual({ code: "400" });
 });
 
 test("explicit invalid sent dispositions cannot fall through to the outbound queue", async () => {
@@ -548,4 +556,129 @@ test("explicit invalid sent dispositions cannot fall through to the outbound que
   expect(harness.replies.filter((job) => job.conversationId === command.conversationId)).toEqual(
     [],
   );
+});
+
+test("a failed receipt permits a fenced retry until a late read cancels it", async () => {
+  const { actor, messageId, claim } = await sending("accepted-failure");
+  const api = inbox.deliveries;
+  const reference = provider("accepted-failure");
+  await api.settle(actor, claim, { status: "sent", reference });
+  await api.receipt(worker, { reference, status: "failed", error: { code: "131047" } });
+  expect(await api.get(actor, messageId)).toMatchObject({
+    status: "sent",
+    receipt: { error: { code: "131047" } },
+  });
+  const retry = { messageId, expectedRevision: 3 };
+  expect(await api.retry(actor, retry)).toEqual({ status: "queued" });
+  expect(await api.retry(actor, retry)).toEqual({ status: "duplicate" });
+  const job = harness.replies.filter((r) => r.messageId === messageId).at(-1)!;
+  expect(await api.receipt(worker, { reference, status: "delivered" })).toEqual({
+    status: "recorded",
+  });
+  expect(await api.receipt(worker, { reference, status: "read" })).toEqual({ status: "recorded" });
+  expect(await api.receipt(worker, { reference, status: "read" })).toEqual({ status: "duplicate" });
+  expect(await api.claim(actor, job)).toEqual({ status: "settled", outcome: "cancelled" });
+  expect(await api.get(actor, messageId)).toMatchObject({ status: "cancelled", attempt: 2 });
+});
+
+test("provider details are bounded and safe to persist even at a surrogate boundary", async () => {
+  const { actor, claim, messageId } = await sending("dirty-error");
+  const api = inbox.deliveries;
+  const outcome = {
+    status: "failed",
+    error: { code: "400", message: "\n\u0000" + "x".repeat(999) + "😀\r\n" },
+  } as const;
+  expect(await api.settle(actor, claim, outcome)).toEqual({ status: "recorded" });
+  expect(await api.settle(actor, claim, outcome)).toEqual({ status: "duplicate" });
+  expect((await api.get(actor, messageId))?.error).toEqual({
+    code: "400",
+    message: "x".repeat(999),
+  });
+});
+
+test("tenant reconciliation sees expired sends before another poll and hides credentials", async () => {
+  const scope = harness.inbox.forTenant("recovery");
+  const api = scope.deliveries;
+  const a = await queued("a", scope),
+    b = await queued("b", scope);
+  for (const job of [a, b]) await api.claim(job.actor, job);
+  expect((await api.list(worker, { status: "unknown" })).items).toEqual([]);
+  clock.advance(1000);
+  const first = await api.list(worker, { status: "unknown", limit: 1 });
+  expect(first.items[0]).toMatchObject({ messageId: a.messageId, revision: 2, status: "unknown" });
+  expect(first.items[0]).not.toHaveProperty("token");
+  expect(first.items[0]).not.toHaveProperty("jobKey");
+  expect(first.nextCursor).toBeTruthy();
+  expect(
+    (await api.list(worker, { status: "unknown", cursor: first.nextCursor })).items.map(
+      (r) => r.messageId,
+    ),
+  ).toEqual([b.messageId]);
+  expect((await api.list(blocked, { status: "unknown" })).items).toEqual([]);
+  expect(
+    await api.reconcile(a.actor, { messageId: a.messageId, expectedRevision: 2, status: "failed" }),
+  ).toEqual({ status: "recorded" });
+  expect((await api.list(worker, { status: "failed" })).items.map((r) => r.messageId)).toEqual([
+    a.messageId,
+  ]);
+  await api.retry(a.actor, { messageId: a.messageId, expectedRevision: 3 });
+  expect((await api.list(worker, { status: "failed" })).items).toEqual([]);
+});
+
+test("resend permission cannot claim, settle, reconcile or forge receipts", async () => {
+  const tenantId = "permissions";
+  const job = await queued("permissions", harness.inbox.forTenant(tenantId));
+  const { actor, messageId } = job;
+  const api = harness.inbox.forTenant(tenantId).deliveries;
+  const lease = await api.claim(actor, job);
+  if (lease.status !== "claimed") throw new Error("Missing lease");
+  const staff = createSharedInbox({
+    store: postgresSharedInboxStore(harness.executor, { managedDeliveries: true }),
+    conversations: harness.conversations,
+    clock,
+    authorize(request) {
+      return request.operation === "deliver" && ["get", "list", "retry"].includes(request.method);
+    },
+    enqueueReply: async () => {},
+  }).forTenant(tenantId).deliveries;
+  await expect(staff.settle(actor, lease, { status: "failed" })).rejects.toMatchObject(missing);
+  const reference = provider("permissions");
+  await api.settle(actor, lease, { status: "sent", reference });
+  expect(await staff.receipt(worker, { status: "failed", reference })).toEqual({
+    status: "unmatched",
+  });
+  await api.receipt(worker, {
+    status: "failed",
+    reference,
+    error: { code: "403", message: "invalid\nrecipient" },
+  });
+  const page = await staff.list(worker, { status: "failed" });
+  expect(page.items).toMatchObject([
+    { messageId, receipt: { error: { code: "403", message: "invalid recipient" } } },
+  ]);
+  const retry = { messageId, expectedRevision: page.items[0]!.revision };
+  await expect(staff.reconcile(actor, { ...retry, status: "failed" })).rejects.toMatchObject(
+    missing,
+  );
+  expect(await staff.retry(actor, retry)).toEqual({ status: "queued" });
+  await expect(staff.claim(actor, { messageId })).rejects.toMatchObject(missing);
+  expect((await staff.get(actor, messageId))?.status).toBe("queued");
+  for (const input of [
+    { status: "unknown", limit: 0 },
+    { status: "queued" },
+    { status: "failed", cursor: "bad" },
+    { status: "failed", recipient: "ignored" },
+  ])
+    await expect(staff.list(worker, input as never)).rejects.toMatchObject(invalid);
+});
+
+test("an uncertain send needs a verified failure before a retry", async () => {
+  const { actor, messageId, claim } = await sending("uncertain-failure");
+  const api = inbox.deliveries;
+  const reference = provider("uncertain-failure");
+  await api.settle(actor, claim, { status: "unknown", reference });
+  expect(await api.retry(actor, { messageId, expectedRevision: 2 })).toEqual({ status: "stale" });
+  await api.receipt(worker, { reference, status: "failed" });
+  expect(await api.retry(actor, { messageId, expectedRevision: 2 })).toEqual({ status: "stale" });
+  expect(await api.retry(actor, { messageId, expectedRevision: 3 })).toEqual({ status: "queued" });
 });

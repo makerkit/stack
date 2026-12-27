@@ -6,6 +6,7 @@ import {
   channelSender,
   createMessaging,
   MessageNotSentError,
+  MessageRejectedError,
 } from "../src/index.ts";
 import type { MessagingClient, MessageDelivery } from "../src/index.ts";
 import { createTestMessaging, type TestMessaging } from "../src/testing.ts";
@@ -290,4 +291,104 @@ test("invalid limits and sender maps fail before work is claimed", () => {
   }
   for (const map of [{}, { sms: null }, null])
     expect(() => channelSender(map as never)).toThrow(expect.objectContaining(invalid));
+});
+
+test("coded rejections stop fallback, release capacity and keep the provider code", async () => {
+  const { id } = await client.publish(publication);
+  const worker = limited();
+  expect(
+    await worker.deliverNext(async () => {
+      throw new MessageRejectedError("131047");
+    }),
+  ).toMatchObject({ status: "failed", outcome: "failed" });
+  expect(await client.get({ id })).toMatchObject({
+    status: "failed",
+    lastErrorCode: "PROVIDER_131047",
+  });
+  expect((await client.history({ id })).items.at(-1)?.reason).toBe("PROVIDER_131047");
+  await client.publish({ ...publication, key: "next" });
+  expect((await worker.deliverNext(accepted)).status).toBe("done");
+  expect((await client.list({ status: "failed" })).items.map((row) => row.id)).toEqual([id]);
+});
+
+test("recovery lists expired sending leases without touching checking or another tenant", async () => {
+  const { id } = await client.publish(publication);
+  await db.store.claim("crash", clock.now(), 120000);
+  await client.publish({ ...publication, subject: "other", key: "other" });
+  await db.store.claim("checking", clock.now(), 120000, true);
+  expect((await client.list({ status: "unknown" })).items).toEqual([]);
+  clock.advance(120000);
+  expect((await client.list({ status: "unknown" })).items).toMatchObject([
+    { id, status: "unknown", lastErrorCode: "LEASE_EXPIRED" },
+  ]);
+  expect((await db.messaging.forTenant("b").list({ status: "unknown" })).items).toEqual([]);
+  expect(await client.reconcile({ id, status: "sent", reference })).toEqual({ status: "recorded" });
+  expect((await client.list({ status: "unknown" })).items).toEqual([]);
+});
+
+test("recovery pagination covers failed receipts, scopes the cursor and leaves cancellation subject-bound", async () => {
+  const { id } = await client.publish(publication);
+  await db.messaging.deliverNext(accepted);
+  await client.receipt({ reference, status: "failed" });
+  const second = await client.publish({ ...publication, subject: "other", key: "second" });
+  await db.messaging.deliverNext(async () => {
+    throw new MessageRejectedError("invalid.recipient-2");
+  });
+  const first = await client.list({ status: "failed", limit: 1 });
+  expect(first.nextCursor).toBeTruthy();
+  const next = await client.list({ status: "failed", cursor: first.nextCursor });
+  expect(new Set([...first.items, ...next.items].map((r) => r.id))).toEqual(
+    new Set([id, second.id]),
+  );
+  expect(
+    (await client.list({ status: "failed", subject: publication.subject })).items,
+  ).toMatchObject([{ id, status: "sent", receipt: { status: "failed" } }]);
+  expect((await client.get({ id: second.id }))?.lastErrorCode).toBe("PROVIDER_invalid.recipient-2");
+  await expect(client.list({ status: "unknown", cursor: first.nextCursor })).rejects.toMatchObject(
+    invalid,
+  );
+  await expect(
+    db.messaging.forTenant("b").list({ status: "failed", cursor: first.nextCursor }),
+  ).rejects.toMatchObject(invalid);
+  await expect(client.cancel({ status: "failed" } as never)).rejects.toMatchObject(invalid);
+  for (const query of [
+    {},
+    { status: "other" },
+    { subject: undefined, status: "unknown" },
+    { subject: "abc", status: undefined },
+  ]) {
+    await expect(client.list(query as never)).rejects.toMatchObject(invalid);
+  }
+  await client.receipt({ reference, status: "delivered" });
+  expect((await client.list({ status: "failed" })).items).toMatchObject([{ id: second.id }]);
+});
+
+test("bad provider details preserve rejection while unbranded errors remain unknown", async () => {
+  for (const [key, error, code] of [
+    ["bad", new MessageRejectedError("raw\nprivate content"), "PROVIDER_REJECTED"],
+    [
+      "spoof",
+      { name: "MessageRejectedError", code: "MESSAGE_REJECTED", providerCode: "404" },
+      "SEND_FAILED",
+    ],
+  ] as const) {
+    const { id } = await client.publish({ ...publication, key });
+    await db.messaging.deliverNext(async () => {
+      throw error;
+    });
+    expect(await client.get({ id })).toMatchObject({
+      lastErrorCode: code,
+      status: key === "bad" ? "failed" : "unknown",
+    });
+  }
+});
+
+test("the adapter cannot widen cancellation into a tenant scan while waiting for the subject lock", async () => {
+  const { id } = await client.publish(publication);
+  const filter = { subject: "other" } as { subject?: string };
+  const pending = db.store.cancel("a", filter as { subject: string }, clock);
+  delete filter.subject;
+  expect(await pending).toEqual({ cancelled: 0 });
+  await expect(db.store.cancel("a", {} as never, clock)).rejects.toMatchObject(invalid);
+  expect((await client.get({ id }))?.status).toBe("pending");
 });

@@ -246,21 +246,24 @@ export function prepareBlockCommand(input: BlockCommand): BlockCommand {
     const command = normalizeJson(input) as BlockCommand;
     text(command.tenantId);
     validateClaim(command);
-    const scope = command.type === "block.create" ? "blocks.create" : "blocks.cancel";
+    const scope = command.type.replace("block.", "blocks.");
     requireCondition(command.idempotency === null || command.idempotency.scope === scope);
     if (command.type === "block.cancel") {
       text(command.id);
       return command;
     }
-    requireCondition(command.type === "block.create");
+    requireCondition(command.type === "block.create" || command.type === "block.reschedule");
+    if (command.type === "block.create") {
+      const { block } = command;
+      text(block.resourceId);
+      requireCondition(block.cancelledAt === null);
+      if (block.reason !== null) {
+        text(block.reason);
+        requireCondition(block.reason.length <= 4000);
+      }
+    }
     const { block } = command;
     text(block.id);
-    text(block.resourceId);
-    requireCondition(block.cancelledAt === null);
-    if (block.reason !== null) {
-      text(block.reason);
-      requireCondition(block.reason.length <= 4000);
-    }
     block.startsAt = parseInstant(block.startsAt);
     if (block.endsAt !== null) {
       block.endsAt = parseInstant(block.endsAt);

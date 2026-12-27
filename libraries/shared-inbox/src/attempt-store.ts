@@ -1,3 +1,4 @@
+import type { InboxScope } from "./index.ts";
 import { ident, sql } from "@makerkit/stack-kit/sql";
 import type { SqlFragment } from "@makerkit/stack-kit/sql";
 import type { DeliveryAttemptStore, ProviderReceipt, StoredDeliveryAttempt } from "./deliveries.ts";
@@ -71,11 +72,14 @@ function toAttempt(row: AttemptRow): StoredDeliveryAttempt {
   let receipt: ProviderReceipt | null = null;
   if (receiptStatus && reference) {
     receipt =
-      receiptStatus === "failed" && receiptErrorCode && receiptErrorMessage
+      receiptStatus === "failed" && receiptErrorCode
         ? {
             status: "failed",
             reference,
-            error: { code: receiptErrorCode, message: receiptErrorMessage },
+            error: {
+              code: receiptErrorCode,
+              ...(receiptErrorMessage ? { message: receiptErrorMessage } : {}),
+            },
           }
         : { status: receiptStatus, reference };
   }
@@ -86,7 +90,9 @@ function toAttempt(row: AttemptRow): StoredDeliveryAttempt {
     revision: Number(revision),
     attempt: Number(attempt),
     initialRevision: Number(initialRevision),
-    error: errorCode && errorMessage ? { code: errorCode, message: errorMessage } : null,
+    error: errorCode
+      ? { code: errorCode, ...(errorMessage ? { message: errorMessage } : {}) }
+      : null,
   };
 }
 
@@ -111,6 +117,21 @@ export function bindAttempts(
     }
   }
 
+  const projection = sql`tenant_id AS "tenantId", conversation_id AS "conversationId", message_id AS "messageId",
+          attempt::text, revision::text, initial_revision::text AS "initialRevision",
+          job_key AS "jobKey", status, token,
+          to_char(lease_expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "leaseExpiresAt",
+          mailbox, provider_id AS "providerId", error_code AS "errorCode", error_message AS "errorMessage",
+          receipt_status AS "receiptStatus", receipt_error_code AS "receiptErrorCode",
+          receipt_error_message AS "receiptErrorMessage"`;
+  async function find(scope: InboxScope, messageId: string, attempt?: number) {
+    const exact = attempt === undefined ? sql`` : sql`AND attempt=${attempt}`;
+    const [row] = await rows<AttemptRow>(sql`SELECT ${projection} FROM ${table} d
+      WHERE tenant_id=${scope.tenantId} AND conversation_id=${scope.conversationId}
+      AND message_id=${messageId} ${exact} ORDER BY d.attempt DESC LIMIT 1`);
+    return row ? toAttempt(row) : null;
+  }
+
   return {
     async now() {
       const [row] = await rows<{ epoch: string }>(
@@ -118,19 +139,33 @@ export function bindAttempts(
       );
       return new Date(Number(row?.epoch));
     },
-    async latest(scope, messageId) {
-      const [row] = await rows<AttemptRow>(sql`
-        SELECT tenant_id AS "tenantId", conversation_id AS "conversationId", message_id AS "messageId",
-          attempt::text, revision::text, initial_revision::text AS "initialRevision",
-          job_key AS "jobKey", status, token,
-          to_char(lease_expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "leaseExpiresAt",
-          mailbox, provider_id AS "providerId", error_code AS "errorCode", error_message AS "errorMessage",
-          receipt_status AS "receiptStatus", receipt_error_code AS "receiptErrorCode",
-          receipt_error_message AS "receiptErrorMessage"
-        FROM ${table} AS delivery WHERE tenant_id=${scope.tenantId} AND conversation_id=${scope.conversationId}
-          AND message_id=${messageId}
-        ORDER BY delivery.attempt DESC LIMIT 1`);
-      return row ? toAttempt(row) : null;
+    latest(scope, messageId) {
+      return find(scope, messageId);
+    },
+    attempt(scope, messageId, attempt) {
+      return find(scope, messageId, attempt);
+    },
+    async hasDelivered(scope, messageId) {
+      const rowsFound = await rows(sql`SELECT 1 FROM ${table}
+        WHERE tenant_id=${scope.tenantId} AND conversation_id=${scope.conversationId}
+        AND message_id=${messageId} AND receipt_status IN ('delivered','read') LIMIT 1`);
+      return rowsFound.length > 0;
+    },
+    async issues(tenantId, status, now, after, limit) {
+      const filter =
+        status === "unknown"
+          ? sql`(status='unknown' OR (status='sending' AND lease_expires_at<=${now.toISOString()}::timestamptz))`
+          : sql`(status='failed' OR receipt_status='failed')`;
+      const cursor = after
+        ? sql`AND (conversation_id COLLATE "C",message_id COLLATE "C") > (${after.conversationId},${after.messageId})`
+        : sql``;
+      const result = await rows<AttemptRow>(sql`SELECT ${projection} FROM ${table} d
+        WHERE tenant_id=${tenantId} AND ${filter} ${cursor}
+        AND NOT EXISTS (SELECT 1 FROM ${table} newer
+          WHERE newer.tenant_id=d.tenant_id AND newer.conversation_id=d.conversation_id
+          AND newer.message_id=d.message_id AND newer.attempt>d.attempt)
+        ORDER BY conversation_id COLLATE "C",message_id COLLATE "C" LIMIT ${limit}`);
+      return result.map(toAttempt);
     },
     async resolve(tenantId, reference) {
       const [row] = await rows<{ conversationId: string; messageId: string; attempt: string }>(sql`
@@ -164,3 +199,18 @@ export function bindAttempts(
     },
   };
 }
+
+export const recoverySql = `
+ALTER TABLE __SCHEMA__.delivery_attempt
+  DROP CONSTRAINT delivery_attempt_status,
+  ADD CONSTRAINT delivery_attempt_status CHECK (status IN ('queued','sending','sent','failed','unknown','cancelled')),
+  DROP CONSTRAINT delivery_attempt_error,
+  ADD CONSTRAINT delivery_attempt_error CHECK ((error_code IS NOT NULL OR error_message IS NULL)
+    AND (error_code IS NULL OR status IN ('failed','unknown'))),
+  DROP CONSTRAINT delivery_attempt_receipt_error,
+  ADD CONSTRAINT delivery_attempt_receipt_error CHECK ((receipt_error_code IS NOT NULL OR receipt_error_message IS NULL)
+    AND (receipt_error_code IS NULL OR receipt_status IS NOT DISTINCT FROM 'failed'));
+CREATE INDEX delivery_attempt_issues ON __SCHEMA__.delivery_attempt
+  (tenant_id, conversation_id COLLATE "C", message_id COLLATE "C")
+  WHERE status IN ('sending','unknown','failed') OR receipt_status='failed';
+`;

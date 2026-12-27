@@ -131,5 +131,6 @@ export type {
   StaffBlocksNamespace,
   CreateBlockInput,
   CancelBlockInput,
+  RescheduleBlockInput,
   ListBlocksInput,
 } from "./namespaces/blocks.ts";
