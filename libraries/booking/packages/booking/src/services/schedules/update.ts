@@ -2,7 +2,7 @@ import { nextWriteInstant } from "../../internal/clock.ts";
 import { configurationResult, scheduleSnapshot } from "../../internal/configuration-result.ts";
 import { assertIdentifier, assertString, snapshotInput } from "../../internal/validation.ts";
 import { assertCommandSucceeded } from "../../internal/command-result.ts";
-import { validateOperationOptions } from "../../internal/operation-options.ts";
+import { configurationGuard, validateOperationOptions } from "../../internal/operation-options.ts";
 import { BookingError } from "@makerkit/booking-core";
 import { createOperationContext } from "../../internal/context.ts";
 import {
@@ -14,7 +14,7 @@ import type { Schedule } from "@makerkit/booking-core";
 import type { ServiceContext } from "../../internal/context.ts";
 import type { MetadataSchemas } from "../../metadata.ts";
 import type { UpdateScheduleInput } from "../../namespaces/schedules.ts";
-import type { OperationOptions } from "../../options.ts";
+import type { MutationOptions } from "../../options.ts";
 
 function validatePatch(
   input: UpdateScheduleInput,
@@ -43,10 +43,11 @@ export async function updateSchedule<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
   input: UpdateScheduleInput,
-  options?: OperationOptions<Tx>,
+  options?: MutationOptions<Tx>,
 ): Promise<Schedule> {
   input = snapshotInput(input);
   const patch = validatePatch(input);
+  const checkVersion = configurationGuard(options);
   options = validateOperationOptions(context, options);
 
   const operation = createOperationContext(context, tenantId);
@@ -54,6 +55,7 @@ export async function updateSchedule<Tx>(
   if (current === null) {
     throw new BookingError("NOT_FOUND", "Schedule not found");
   }
+  checkVersion(current);
 
   validateScheduleBudget(patch.rules ?? current.rules, current.overrides);
 

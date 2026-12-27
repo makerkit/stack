@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import type { BookingType, Page, Resource, Schedule } from "@makerkit/booking-core";
 import { createBooking } from "../src/index.ts";
 import type { BookingAdapter } from "../src/adapter.ts";
-import type { OperationOptions } from "../src/options.ts";
+import type { MutationOptions, OperationOptions } from "../src/options.ts";
 import { fakeAdapter as fake } from "./helpers/fake-adapter.ts";
 
 const client = createBooking({ adapter: fake }).forTenant("default");
@@ -19,11 +19,11 @@ describe("US009 configuration namespace contracts", () => {
     >();
     expectTypeOf<ReturnType<typeof client.resources.update>>().toEqualTypeOf<Promise<Resource>>();
     expectTypeOf<Parameters<typeof client.resources.update>[1]>().toEqualTypeOf<
-      OperationOptions<never> | undefined
+      MutationOptions<never> | undefined
     >();
     expectTypeOf<ReturnType<typeof client.resources.archive>>().toEqualTypeOf<Promise<Resource>>();
     expectTypeOf<Parameters<typeof client.resources.archive>[1]>().toEqualTypeOf<
-      OperationOptions<never> | undefined
+      MutationOptions<never> | undefined
     >();
     expectTypeOf<ReturnType<typeof client.resources.list>>().toEqualTypeOf<
       Promise<Page<Resource>>
@@ -41,17 +41,20 @@ describe("US009 configuration namespace contracts", () => {
     >();
     expectTypeOf<ReturnType<typeof client.schedules.update>>().toEqualTypeOf<Promise<Schedule>>();
     expectTypeOf<Parameters<typeof client.schedules.update>[1]>().toEqualTypeOf<
-      OperationOptions<never> | undefined
+      MutationOptions<never> | undefined
     >();
     expectTypeOf<ReturnType<typeof client.schedules.delete>>().toEqualTypeOf<Promise<Schedule>>();
     expectTypeOf<Parameters<typeof client.schedules.delete>[1]>().toEqualTypeOf<
-      OperationOptions<never> | undefined
+      MutationOptions<never> | undefined
     >();
     expectTypeOf<ReturnType<typeof client.schedules.setOverrides>>().toEqualTypeOf<
       Promise<Schedule>
     >();
     expectTypeOf<Parameters<typeof client.schedules.setOverrides>[1]>().toEqualTypeOf<
-      OperationOptions<never> | undefined
+      MutationOptions<never> | undefined
+    >();
+    expectTypeOf<Parameters<typeof client.schedules.removeOverrides>[1]>().toEqualTypeOf<
+      MutationOptions<never> | undefined
     >();
     expectTypeOf<ReturnType<typeof client.schedules.list>>().toEqualTypeOf<
       Promise<Page<Schedule>>
@@ -75,13 +78,13 @@ describe("US009 configuration namespace contracts", () => {
       Promise<BookingType>
     >();
     expectTypeOf<Parameters<typeof client.bookingTypes.update>[1]>().toEqualTypeOf<
-      OperationOptions<never> | undefined
+      MutationOptions<never> | undefined
     >();
     expectTypeOf<ReturnType<typeof client.bookingTypes.archive>>().toEqualTypeOf<
       Promise<BookingType>
     >();
     expectTypeOf<Parameters<typeof client.bookingTypes.archive>[1]>().toEqualTypeOf<
-      OperationOptions<never> | undefined
+      MutationOptions<never> | undefined
     >();
     expectTypeOf<ReturnType<typeof client.bookingTypes.list>>().toEqualTypeOf<
       Promise<Page<BookingType>>
@@ -135,10 +138,10 @@ describe("US009 configuration namespace contracts", () => {
       OperationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.resources.update>[1]>().toEqualTypeOf<
-      OperationOptions<{ q: 1 }> | undefined
+      MutationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.resources.archive>[1]>().toEqualTypeOf<
-      OperationOptions<{ q: 1 }> | undefined
+      MutationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.resources.list>[1]>().toEqualTypeOf<
       OperationOptions<{ q: 1 }> | undefined
@@ -150,13 +153,16 @@ describe("US009 configuration namespace contracts", () => {
       OperationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.schedules.update>[1]>().toEqualTypeOf<
-      OperationOptions<{ q: 1 }> | undefined
+      MutationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.schedules.delete>[1]>().toEqualTypeOf<
-      OperationOptions<{ q: 1 }> | undefined
+      MutationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.schedules.setOverrides>[1]>().toEqualTypeOf<
-      OperationOptions<{ q: 1 }> | undefined
+      MutationOptions<{ q: 1 }> | undefined
+    >();
+    expectTypeOf<Parameters<typeof transactional.schedules.removeOverrides>[1]>().toEqualTypeOf<
+      MutationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.schedules.list>[1]>().toEqualTypeOf<
       OperationOptions<{ q: 1 }> | undefined
@@ -168,10 +174,10 @@ describe("US009 configuration namespace contracts", () => {
       OperationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.bookingTypes.update>[1]>().toEqualTypeOf<
-      OperationOptions<{ q: 1 }> | undefined
+      MutationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.bookingTypes.archive>[1]>().toEqualTypeOf<
-      OperationOptions<{ q: 1 }> | undefined
+      MutationOptions<{ q: 1 }> | undefined
     >();
     expectTypeOf<Parameters<typeof transactional.bookingTypes.list>[1]>().toEqualTypeOf<
       OperationOptions<{ q: 1 }> | undefined
@@ -205,12 +211,12 @@ describe("US009 configuration namespace contracts", () => {
       void client.bookingTypes.get({ id: "bt1" }, { transaction: { q: 1 } });
       // @ts-expect-error exactOptionalPropertyTypes forbids explicit undefined.
       void client.resources.create({ kind: "room", name: "Room", metadata: undefined });
-      // @ts-expect-error Configuration entities do not have expectedVersion.
-      void client.resources.update({ id: "r1" }, { expectedVersion: 1 });
-      // @ts-expect-error Configuration entities do not have expectedVersion.
-      void client.schedules.update({ id: "s1" }, { expectedVersion: 1 });
-      // @ts-expect-error Configuration entities do not have expectedVersion.
-      void client.bookingTypes.update({ id: "bt1" }, { expectedVersion: 1 });
+      // @ts-expect-error The expected version must be a number.
+      void client.resources.update({ id: "r1" }, { expectedVersion: "1" });
+      // @ts-expect-error The expected version must be a number.
+      void client.schedules.update({ id: "s1" }, { expectedVersion: "1" });
+      // @ts-expect-error The expected version must be a number.
+      void client.bookingTypes.update({ id: "bt1" }, { expectedVersion: "1" });
     };
     expectTypeOf(invalidCalls).toBeFunction();
   });

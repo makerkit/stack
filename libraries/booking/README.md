@@ -25,6 +25,10 @@ exclusive resources from overlaps and enforces seat limits for shared resources.
 3. Submit the chosen slot through `bookings.create` with a stable idempotency key.
 4. If the write refuses a slot that was taken in the meantime (`SLOT_UNAVAILABLE`),
    reload availability.
+5. If the response never arrives, [look up the original request](packages/booking/README.md#recover-a-lost-response)
+   before offering another submission.
+
+For a calendar editor or staff view, see [Calendar and scheduling](#calendar-and-scheduling).
 
 Scope every call with `forTenant`, using the tenant ID from your authenticated
 server context.
@@ -69,7 +73,14 @@ Ordinary calls keep their existing rules. After checking staff permissions in
 your app, use [`client.staff()`](#book-a-walk-in-and-correct-its-time) for a
 walk-in or [replace hours for one visit](packages/booking/README.md#server-scheduling-options).
 In a transaction use `tx.staff()` on the callback client. If a test double
-implements the full `BookingClient` interface, include `blocks` on both the tenant and staff clients or use the memory adapter.
+implements the full `BookingClient` interface, include `blocks` and `bookings.reconcile`
+on both the tenant and staff clients or use the memory adapter.
+
+The calendar features use the existing schema. For multi-resource booking lists,
+upgrade the adapter before sending `resourceIds`. A custom adapter must filter
+before pagination, bind the cursor to the resource set and advertise
+`capabilities.multiResourceList: true`. The client rejects the filter if the
+capability is missing.
 
 With an injected PostgreSQL adapter clock, manual writes with an end cutoff need a transactional
 executor such as `fromPg(pool)` to check the end time after a lock wait.
@@ -192,22 +203,26 @@ The shorter examples in the rest of this guide continue from this one. They reus
 ## The API at a glance
 
 `createBooking(config)` returns a service. `service.forTenant(tenantId)` returns the
-client for one tenant; there is no default tenant, so take the ID from your
-authenticated server context. Namespace operations are asynchronous and accept an
-optional options object after their input: `{ transaction }` on every operation,
-and also `{ expectedVersion }` on `bookings.confirm`, `approve`, `reject`, `cancel`
-and `reschedule`.
+client for one tenant. Take the tenant ID from your authenticated server context.
+Namespace methods are asynchronous. Pass options as the second argument.
 
-| Namespace      | Methods                                                                                                                     |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `resources`    | `create`, `get`, `list`, `update`, `archive`                                                                                |
-| `blocks`       | `list` on all clients and `create`, `reschedule`, `cancel` on staff clients                                                 |
-| `schedules`    | `create`, `get`, `list`, `update`, `setOverrides`, `removeOverrides`, `delete`                                              |
-| `bookingTypes` | `create`, `get`, `list`, `update`, `archive`                                                                                |
-| `availability` | `list` (open slots for a new booking), `check` (one start time), `listForReschedule` (destinations for an existing booking) |
-| `bookings`     | `create`, `hold`, `confirm`, `approve`, `reject`, `createRecurring`, `get`, `list`, `cancel`, `reschedule`, `history`       |
-| `maintenance`  | `expireHolds`, `purgeExpiredIdempotencyKeys`                                                                                |
-| (client)       | `transaction(fn)`: run several calls atomically                                                                             |
+- Use `{ transaction }` to join a supported transaction. Call `bookings.createRecurring`
+  and `bookings.reconcile` outside it. Series creation owns its transaction, and
+  reconciliation reads committed requests.
+- Use `{ expectedVersion }` on `bookings.confirm`, `approve`, `reject`, `cancel` and
+  `reschedule`. [Configuration writes](packages/booking/README.md#save-changes-against-an-editor-revision)
+  also accept the version the editor opened.
+
+| Namespace      | Methods                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `resources`    | `create`, `get`, `list`, `update`, `archive`                                                                                       |
+| `blocks`       | `list` on all clients and `create`, `reschedule`, `cancel` on staff clients                                                        |
+| `schedules`    | `create`, `get`, `list`, `update`, `setOverrides`, `removeOverrides`, `delete`                                                     |
+| `bookingTypes` | `create`, `get`, `list`, `update`, `archive`                                                                                       |
+| `availability` | `list` (open slots for a new booking), `check` (one start time), `listForReschedule` (destinations for an existing booking)        |
+| `bookings`     | `create`, `hold`, `confirm`, `approve`, `reject`, `createRecurring`, `get`, `list`, `cancel`, `reschedule`, `history`, `reconcile` |
+| `maintenance`  | `expireHolds`, `purgeExpiredIdempotencyKeys`                                                                                       |
+| (client)       | `transaction(fn)`: run several calls atomically                                                                                    |
 
 A `get` throws `NOT_FOUND` when the record does not exist in the tenant. A `list`
 on `resources`, `blocks`, `schedules`, `bookingTypes` or `bookings` returns one page,
@@ -282,8 +297,9 @@ request can take the slot before you call `bookings.create`. When that happens,
 `create` fails with `SLOT_UNAVAILABLE`. Show the user fresh slots instead of
 retrying blindly.
 
-`availability.list` returns `{ slots }`, ordered by start. Each slot is
-`{ startsAt, endsAt, resourceIds }`. `availability.check({ bookingTypeId, startsAt })`
+`availability.list` returns `{ slots }`, ordered by start. Each slot has
+`startsAt`, `endsAt` and `resourceIds`. Pass `includeRemainingSeats: true` to
+[show how many seats are open](packages/booking/README.md#capacity-and-seats). `availability.check({ bookingTypeId, startsAt })`
 answers for one start time with `{ available, reason }`. `reason` is `null` for an
 open slot, and otherwise the error code `bookings.create` would throw.
 
@@ -699,6 +715,14 @@ again within 24 hours (a double click, a network retry), you get back the same
 booking and no second one is created. Reusing a key for a different request fails
 with `IDEMPOTENCY_KEY_REUSED`.
 
+For a read-only check after a timeout, call
+`bookings.reconcile({ operation: "create", idempotencyKey })` with the original
+operation and key. Check the actor and original intent in your application.
+The lookup compares only tenant, operation and key. A committed result
+identifies the booking. An unknown result
+can mean the write is still running or the claim has expired. See
+[recovering a lost response](packages/booking/README.md#recover-a-lost-response).
+
 ### Reschedule or cancel a booking
 
 By default, `bookings.reschedule` moves a confirmed booking to a new start and keeps its ID,
@@ -798,6 +822,33 @@ if (preview.slots[0]) {
 A transfer moves a confirmed booking that is not part of a recurring series. The
 destination type must be collective and must not require approval. A destination
 conflict leaves the original booking and its allocations intact.
+
+### Calendar and scheduling
+
+**Find an opening.** Load the host's busy intervals on the server. Pass
+[`externalBusy`](packages/booking/README.md#compare-unsaved-settings-and-host-calendars)
+to the staff availability call, then refresh it before placing the booking.
+Supply an empty array for a host you know is free. If the provider is unavailable,
+surface the failure. A guest's private calendar can stay in the browser.
+
+For a workshop, request [remaining seats](packages/booking/README.md#capacity-and-seats).
+If two of four seats are occupied, the slot shows two seats left. A search for
+three seats excludes it. For a staff calendar, pass the visible, authorized
+[`resourceIds` and `range`](packages/booking/README.md#lists-and-pagination) to
+`bookings.list`. An appointment using both a room and a host appears once, with
+both allocations.
+
+**Edit the schedule.** Compare saved availability with a second
+`staff().availability.list` call. Supply replacement hours in `policy.schedule`
+and proposed booking rules in `draft`. When the editor saves, check the
+[original versions](packages/booking/README.md#save-changes-against-an-editor-revision)
+of the schedule and booking type in one transaction. Reload both on
+`VERSION_CONFLICT` so the editor can review the newer settings.
+
+**Recover a reservation.** If a booking response is lost, [check the original
+request](packages/booking/README.md#recover-a-lost-response). For a series,
+reauthorize each ID in `seriesBookingIds` and display current bookings in the
+returned order, including any cancelled occurrences.
 
 ### Booking history
 

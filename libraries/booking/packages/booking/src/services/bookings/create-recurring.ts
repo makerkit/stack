@@ -1,4 +1,4 @@
-import { readSchedulingOptions } from "../../internal/scheduling-policy.ts";
+import { applySchedulingPolicy, readSchedulingOptions } from "../../internal/scheduling-policy.ts";
 import { afterBooking } from "../../internal/booking-hooks.ts";
 import { BookingError, expandRecurrence, parseTimeZone, toEpochMs } from "@makerkit/booking-core";
 import type { Booking, JsonObject } from "@makerkit/booking-core";
@@ -17,7 +17,7 @@ import type { SlotContext } from "../../internal/slot-context.ts";
 import { parseField, snapshotInput, validationError } from "../../internal/validation.ts";
 import type { MetadataSchemas } from "../../metadata.ts";
 import type { BookingsNamespace } from "../../namespaces/bookings.ts";
-import type { OperationOptions } from "../../options.ts";
+import { readSeries } from "./read.ts";
 import {
   executeBookingCreate,
   prepareBookingCreate,
@@ -52,49 +52,6 @@ function sameSeriesConfiguration(initial: SlotContext, current: SlotContext): bo
   });
 }
 
-async function readSeries<Tx, MOut extends JsonObject>(
-  context: ServiceContext<Tx, MetadataSchemas>,
-  tenantId: string,
-  first: Booking,
-  expected: { count: number; bookingTypeId: string },
-  options?: OperationOptions<Tx>,
-): Promise<{ seriesId: string; bookings: Booking<MOut>[] }> {
-  const seriesId = first.id;
-  if (
-    first.seriesId !== seriesId ||
-    first.seriesIndex !== 0 ||
-    first.tenantId !== tenantId ||
-    first.bookingTypeId !== expected.bookingTypeId
-  ) {
-    throw invalidCommandResult();
-  }
-  const result = await context.adapter.read.bookings.listSeries!({ tenantId, seriesId }, options);
-  const bookings = result?.bookings;
-  if (
-    !Array.isArray(bookings) ||
-    bookings.length !== expected.count ||
-    bookings[0]?.id !== seriesId
-  ) {
-    throw invalidCommandResult();
-  }
-  const ids = new Set<string>();
-  for (const [index, booking] of bookings.entries()) {
-    if (
-      booking?.tenantId !== tenantId ||
-      booking.bookingTypeId !== first.bookingTypeId ||
-      booking.seriesId !== seriesId ||
-      booking.seriesIndex !== index ||
-      typeof booking.id !== "string" ||
-      booking.id.length === 0 ||
-      ids.has(booking.id)
-    ) {
-      throw invalidCommandResult();
-    }
-    ids.add(booking.id);
-  }
-  return { seriesId, bookings: bookings as Booking<MOut>[] };
-}
-
 /** Owns the whole series transaction; each member uses the normal booking admission path. */
 export function createBookingRecurring<Tx, MIn extends JsonObject, MOut extends JsonObject>(
   context: ServiceContext<Tx, MetadataSchemas>,
@@ -102,7 +59,7 @@ export function createBookingRecurring<Tx, MIn extends JsonObject, MOut extends 
 ): BookingsNamespace<Tx, MIn, MOut>["createRecurring"] {
   return async (input, options) => {
     input = snapshotInput(input);
-    readSchedulingOptions(context, options, "createRecurring");
+    const scheduling = readSchedulingOptions(context, options, "createRecurring");
     const scope = validateOperationOptions(context, options);
     if (scope !== undefined || context.transactionBound) {
       throw validationError("recurring_transaction_unsupported", undefined, [
@@ -206,7 +163,11 @@ export function createBookingRecurring<Tx, MIn extends JsonObject, MOut extends 
       // a refusal rolls the whole series back before the next evaluation.
       const committed = await writeUnderCurrentConfiguration(
         prepared.startsAt,
-        () => resolveSlotContext(context, tenantId, prepared.input),
+        async () =>
+          applySchedulingPolicy(
+            await resolveSlotContext(context, tenantId, prepared.input),
+            scheduling,
+          ),
         (slotContext) =>
           adapter.transaction!((transaction) => createSeries(transaction, slotContext), {
             deferRecurringEvents: true,

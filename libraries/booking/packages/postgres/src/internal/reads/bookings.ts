@@ -1,3 +1,4 @@
+import { normalizeResourceIds, resourceFilter } from "@makerkit/booking/adapter";
 import { rowDecodeFailed } from "../rows/scalars.ts";
 import { fromEpochMs, parseInterval } from "@makerkit/booking/adapter";
 import type { Interval } from "@makerkit/booking";
@@ -90,13 +91,14 @@ export function createBookingReads(
       );
     }
 
-    if (input.resourceId !== undefined) {
+    const resources = input.resourceId === undefined ? input.resourceIds : [input.resourceId];
+    if (resources !== undefined) {
       // EXISTS keeps root pagination independent of the number of matching children.
       const allocation = tenantSelect(db, "allocations", input.tenantId)
         .select("booking_id")
         .whereRef("allocations.tenant_id", "=", sql.ref("bookings.tenant_id"))
         .whereRef("allocations.booking_id", "=", sql.ref("bookings.id"))
-        .where("resource_id", "=", input.resourceId);
+        .where("resource_id", "in", resources);
       query = query.where(sql<boolean>`exists ${allocation}`);
     }
 
@@ -116,19 +118,24 @@ export function createBookingReads(
     async list(input, options) {
       validateReadInput(input, "list");
       const readExecutor = options?.transaction ?? executor;
+      // Capture request scope and bounds before the asynchronous cursor digest.
+      input = { ...input };
       const range = input.range === undefined ? undefined : parseInterval(input.range);
+      const ids = input.resourceIds === undefined ? undefined : normalizeResourceIds(input);
+      const identity =
+        ids === undefined ? { resourceId: input.resourceId ?? null } : await resourceFilter(ids);
       const context: CursorContext = {
         collection: "bookings",
         tenantId: input.tenantId,
         filters: {
-          resourceId: input.resourceId ?? null,
+          ...identity,
           bookingTypeId: input.bookingTypeId ?? null,
           status: input.status ?? null,
           startsAt: range?.startsAt ?? null,
           endsAt: range?.endsAt ?? null,
         },
       };
-      const query = filterBookingRoots(input, range);
+      const query = filterBookingRoots(ids ? { ...input, resourceIds: ids } : input, range);
 
       // Qualify the column so ORDER BY uses the timestamp, not its projected numeric-text alias.
       const paginated = paginateQuery(query, context, input)

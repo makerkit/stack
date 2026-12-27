@@ -1,6 +1,7 @@
+import { BookingError } from "@makerkit/booking-core";
 import type { ServiceContext } from "./context.ts";
 import type { MetadataSchemas } from "../metadata.ts";
-import type { OperationOptions } from "../options.ts";
+import type { MutationOptions, OperationOptions } from "../options.ts";
 import { snapshotInput, validationError } from "./validation.ts";
 
 /** Validates caller options and forwards only the public transaction handle. */
@@ -22,4 +23,18 @@ export function validateOperationOptions<Tx>(
   }
 
   return { transaction };
+}
+
+/** Capture the editor's revision before I/O. The adapter still compares the loaded version atomically. */
+export function configurationGuard<Tx>(options?: MutationOptions<Tx>) {
+  const expected =
+    options === undefined ? undefined : snapshotInput(options, ["options"]).expectedVersion;
+  if (expected !== undefined && (!Number.isSafeInteger(expected) || expected < 1)) {
+    throw validationError("invalid_field", expected, ["options", "expectedVersion"]);
+  }
+  return (current: { version: number }) => {
+    if (expected !== undefined && expected !== current.version) {
+      throw new BookingError("VERSION_CONFLICT", "Configuration has changed");
+    }
+  };
 }

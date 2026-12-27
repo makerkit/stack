@@ -134,6 +134,7 @@ export interface BookingReads<in out Tx = never> {
       input: {
         tenantId: string;
         resourceId?: string;
+        resourceIds?: string[];
         bookingTypeId?: string;
         status?: BookingStatus;
         range?: Interval;
@@ -490,6 +491,8 @@ export interface BookingAdapter<in out Tx = never> {
     /** Supports preserveRotation on a pinned historical round-robin create. */
     readonly historicalRoundRobin?: true;
     readonly bookingTransfers?: true;
+    /** Can filter booking roots by any of several allocated resources before pagination. */
+    readonly multiResourceList?: true;
     /** Supports shared seat occupancy and atomic peak-capacity checks. */
     readonly capacity?: true;
     /** Supports period counts and atomic type-scoped daily and weekly admission limits. */
@@ -531,3 +534,5 @@ export type AdapterTransaction<A> = A extends BookingAdapter<infer Tx> ? Tx : ne
 
 /** Current major adapter contract version, declared by every adapter implementation. */
 export const ADAPTER_CONTRACT_VERSION = 1 as const;
+
+export { normalizeResourceIds, resourceFilter } from "./internal/resource-filter.ts";

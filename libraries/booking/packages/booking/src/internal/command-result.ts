@@ -1,3 +1,4 @@
+import type { IdempotencyRecord } from "../adapter.ts";
 import { BookingError } from "@makerkit/booking-core";
 import { snapshotInput, validationError } from "./validation.ts";
 
@@ -6,6 +7,19 @@ export function invalidCommandResult(): BookingError {
   return new BookingError("ADAPTER_ERROR", "Invalid command result", {
     details: { reason: "command_result_invalid", value: "command_result" },
   });
+}
+
+/** Consume only a booking claim matching the operation and key that were requested. */
+export function bookingClaimId(record: IdempotencyRecord, scope: string, key: string): string {
+  if (
+    record?.scope !== scope ||
+    record.key !== key ||
+    record.blockId !== undefined ||
+    typeof record.bookingId !== "string" ||
+    record.bookingId.length === 0
+  )
+    throw invalidCommandResult();
+  return record.bookingId;
 }
 
 /**

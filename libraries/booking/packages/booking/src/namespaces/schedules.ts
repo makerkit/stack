@@ -11,7 +11,7 @@ import { deleteSchedule, setScheduleOverrides } from "../services/schedules/over
 import { removeScheduleOverrides } from "../services/schedules/remove-overrides.ts";
 import type { ServiceContext } from "../internal/context.ts";
 import type { MetadataSchemas } from "../metadata.ts";
-import type { OperationOptions } from "../options.ts";
+import type { MutationOptions, OperationOptions } from "../options.ts";
 
 /** Schedule creation fields; omitting resourceId creates a shared schedule (ADR-0017). */
 export interface CreateScheduleInput {
@@ -70,15 +70,15 @@ export interface SchedulesNamespace<in out Tx> {
   /** Gets a schedule; throws `NOT_FOUND` if absent. */
   get(input: GetScheduleInput, options?: OperationOptions<Tx>): Promise<Schedule>;
   /** Updates supplied fields, preserving overrides and ownership; concurrent changes throw `VERSION_CONFLICT`. */
-  update(input: UpdateScheduleInput, options?: OperationOptions<Tx>): Promise<Schedule>;
+  update(input: UpdateScheduleInput, options?: MutationOptions<Tx>): Promise<Schedule>;
   /** Returns the deleted version. Concurrent edits cause `VERSION_CONFLICT`. Referenced schedules fail with `VALIDATION_FAILED/schedule_in_use`. */
-  delete(input: DeleteScheduleInput, options?: OperationOptions<Tx>): Promise<Schedule>;
+  delete(input: DeleteScheduleInput, options?: MutationOptions<Tx>): Promise<Schedule>;
   /** Replaces submitted dates, retaining others; empty intervals close a day. Concurrent changes throw `VERSION_CONFLICT`. */
-  setOverrides(input: SetScheduleOverridesInput, options?: OperationOptions<Tx>): Promise<Schedule>;
+  setOverrides(input: SetScheduleOverridesInput, options?: MutationOptions<Tx>): Promise<Schedule>;
   /** Removes selected dates, restoring weekly inheritance and retaining other overrides. Every successful call increments the version, including empty dates. Concurrent changes throw `VERSION_CONFLICT`. */
   removeOverrides(
     input: RemoveScheduleOverridesInput,
-    options?: OperationOptions<Tx>,
+    options?: MutationOptions<Tx>,
   ): Promise<Schedule>;
   /** Lists schedules in ID order; resourceId and shared intersect. Limit defaults to 50, maximum 100. */
   list(input?: ListSchedulesInput, options?: OperationOptions<Tx>): Promise<Page<Schedule>>;

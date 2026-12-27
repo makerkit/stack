@@ -5,7 +5,7 @@ import type { MetadataSchemas } from "../metadata.ts";
 import type { OperationOptions } from "../options.ts";
 import { BeforeHookFailure } from "./booking-hooks.ts";
 import { canonicalJsonBytes } from "./canonical-json.ts";
-import { invalidCommandResult } from "./command-result.ts";
+import { bookingClaimId, invalidCommandResult } from "./command-result.ts";
 import type { OperationContext, ServiceContext } from "./context.ts";
 import { assertIdentifier, validationError } from "./validation.ts";
 
@@ -75,17 +75,13 @@ export async function replayIdempotency<Tx>(
   );
   if (record === null) return null;
 
+  const bookingId = bookingClaimId(record, claim.scope, claim.key);
   if (record.requestHash !== claim.requestHash) {
     throw new BookingError("IDEMPOTENCY_KEY_REUSED", "Idempotency key was already used");
   }
 
-  if (record.bookingId === null) throw invalidCommandResult();
-
-  const booking = await context.adapter.read.bookings.get(
-    { tenantId, id: record.bookingId },
-    options,
-  );
-  if (booking === null) throw invalidCommandResult();
+  const booking = await context.adapter.read.bookings.get({ tenantId, id: bookingId }, options);
+  if (booking?.id !== bookingId || booking.tenantId !== tenantId) throw invalidCommandResult();
 
   return booking;
 }

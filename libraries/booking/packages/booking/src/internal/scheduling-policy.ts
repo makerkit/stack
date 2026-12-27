@@ -1,3 +1,5 @@
+import { parseInterval, toEpochMs, type IntervalMs } from "@makerkit/booking-core";
+import type { ExternalBusyOptions } from "../options.ts";
 import type { JsonObject } from "@makerkit/booking-core";
 import type { ScheduleInput, SchedulingPolicy, StartedBookingOptions } from "../options.ts";
 import { validateBookingDuration } from "../services/booking-types/create-read.ts";
@@ -10,6 +12,8 @@ import {
 import { assertAssignmentCount } from "./assignment-count.ts";
 import type { SlotContext } from "./slot-context.ts";
 import {
+  parseField,
+  snapshotArray,
   assertBoolean,
   assertIdentifier,
   snapshotInput,
@@ -19,6 +23,7 @@ import {
 } from "./validation.ts";
 
 export interface SchedulingOverrides extends StartedBookingOptions {
+  externalBusy?: Map<string, IntervalMs[]>;
   policy?: SchedulingPolicy;
   placement?: "scheduled" | "manual";
   allowEnded?: boolean;
@@ -49,10 +54,22 @@ export function readSchedulingOptions(
 ): SchedulingOverrides {
   // Ordinary clients may receive older form objects carrying arbitrary extra fields.
   if (context.staffScheduling !== true || options === undefined) return {};
-  const fields = snapshotInput(options, ["options"]) as SchedulingOverrides;
+  const fields = snapshotInput(options, ["options"]) as Omit<SchedulingOverrides, "externalBusy"> &
+    ExternalBusyOptions;
   const { policy, placement, allowStarted, allowEnded } = fields;
   const result: SchedulingOverrides = {};
   const singleStart = operation === "create" || operation === "check" || operation === "reschedule";
+  if ("draft" in fields && operation !== "list") throw invalidOption("draft");
+  const { externalBusy } = fields;
+  if ("externalBusy" in fields) {
+    if (externalBusy === undefined) throw invalidOption("externalBusy");
+    if (
+      !singleStart &&
+      !["list", "listForReschedule", "hold", "createRecurring"].includes(operation)
+    )
+      throw invalidOption("externalBusy");
+    result.externalBusy = readBusy(externalBusy);
+  }
   if (allowStarted !== undefined) {
     if (operation !== "cancel" && operation !== "reschedule" && operation !== "listForReschedule") {
       throw invalidOption("allowStarted");
@@ -80,6 +97,33 @@ export function readSchedulingOptions(
     result.policy = readPolicy(policy, placement === "manual");
   }
   return result;
+}
+
+function readBusy(input: NonNullable<ExternalBusyOptions["externalBusy"]>) {
+  const path = ["options", "externalBusy"];
+  const entries = Object.entries(snapshotInput(input, path));
+  assertAssignmentCount(entries.length, path);
+  const limit = Math.min(100_000, Math.floor(200_000 / entries.length));
+  const busy = new Map<string, IntervalMs[]>();
+  for (const [id, ranges] of entries) {
+    assertIdentifier(id, path);
+    const list = snapshotArray(ranges, [...path, id], (length) => {
+      if (length > limit) throw validationError("busy_ranges_too_large", length, [...path, id]);
+    });
+    busy.set(
+      id,
+      list.map((item, index) => {
+        const at = [...path, id, index];
+        const interval = parseField(
+          snapshotInput(item as (typeof ranges)[number], at),
+          at,
+          parseInterval,
+        );
+        return { startMs: toEpochMs(interval.startsAt), endMs: toEpochMs(interval.endsAt) };
+      }),
+    );
+  }
+  return busy;
 }
 
 function readPolicy(input: SchedulingPolicy, manual: boolean): SchedulingPolicy {
@@ -139,15 +183,25 @@ function readSchedule(input: ScheduleInput, path: ValidationPath): ScheduleInput
 /** Keep the stored identities and versions for admission, replacing only the rules used by the engine. */
 export function applySchedulingPolicy(
   context: SlotContext,
-  { policy, placement, allowEnded }: SchedulingOverrides,
+  { policy, placement, allowEnded, externalBusy }: SchedulingOverrides,
 ): SlotContext {
-  if (policy === undefined && placement !== "manual") return context;
+  if (externalBusy === undefined && policy === undefined && placement !== "manual") return context;
   const bookingType =
     policy?.durationMinutes === undefined
       ? context.bookingType
       : { ...context.bookingType, durationMinutes: policy.durationMinutes };
   const resources = context.resources.map((entry) => {
     const { resourceId } = entry;
+    if (externalBusy !== undefined) {
+      const ranges = externalBusy.get(resourceId);
+      if (!ranges)
+        throw validationError("resource_mismatch", resourceId, [
+          "options",
+          "externalBusy",
+          resourceId,
+        ]);
+      entry = { ...entry, externalBusy: ranges };
+    }
     let hours = policy?.schedule;
     if (policy?.schedules !== undefined) {
       if (!Object.hasOwn(policy.schedules, resourceId)) {

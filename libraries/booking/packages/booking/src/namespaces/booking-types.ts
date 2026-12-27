@@ -3,7 +3,7 @@ import type { ServiceContext } from "../internal/context.ts";
 import type { MetadataSchemas } from "../metadata.ts";
 import { createBookingTypeCreateRead } from "../services/booking-types/create-read.ts";
 import { createBookingTypeUpdate } from "../services/booking-types/update.ts";
-import type { OperationOptions } from "../options.ts";
+import type { MutationOptions, OperationOptions } from "../options.ts";
 
 /** Resource assignment with an optional explicit schedule. */
 export interface AssignmentInput {
@@ -91,9 +91,9 @@ export interface BookingTypesNamespace<in out Tx> {
    * snapshotted blocked bounds after buffer edits. Throws `VERSION_CONFLICT` on a competing edit,
    * and `VALIDATION_FAILED/schedule_required` like create while the type is active.
    */
-  update(input: UpdateBookingTypeInput, options?: OperationOptions<Tx>): Promise<BookingType>;
+  update(input: UpdateBookingTypeInput, options?: MutationOptions<Tx>): Promise<BookingType>;
   /** Archives a booking type (already archived entities are returned unchanged) without rewriting bookings; throws `NOT_FOUND` if absent or `VERSION_CONFLICT` on a competing edit. */
-  archive(input: ArchiveBookingTypeInput, options?: OperationOptions<Tx>): Promise<BookingType>;
+  archive(input: ArchiveBookingTypeInput, options?: MutationOptions<Tx>): Promise<BookingType>;
   /** Lists booking types with pagination. */
   list(input?: ListBookingTypesInput, options?: OperationOptions<Tx>): Promise<Page<BookingType>>;
 }

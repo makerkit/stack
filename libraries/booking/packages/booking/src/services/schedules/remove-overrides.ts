@@ -7,7 +7,7 @@ import {
 } from "@makerkit/booking-core";
 import { assertCommandSucceeded } from "../../internal/command-result.ts";
 import { createOperationContext } from "../../internal/context.ts";
-import { validateOperationOptions } from "../../internal/operation-options.ts";
+import { configurationGuard, validateOperationOptions } from "../../internal/operation-options.ts";
 import {
   assertIdentifier,
   parseField,
@@ -19,7 +19,7 @@ import type { Schedule } from "@makerkit/booking-core";
 import type { ServiceContext } from "../../internal/context.ts";
 import type { MetadataSchemas } from "../../metadata.ts";
 import type { RemoveScheduleOverridesInput } from "../../namespaces/schedules.ts";
-import type { OperationOptions } from "../../options.ts";
+import type { MutationOptions } from "../../options.ts";
 
 function validateDates(value: unknown): Set<string> {
   const dates = snapshotArray(value, ["dates"]);
@@ -37,11 +37,12 @@ export async function removeScheduleOverrides<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
   input: RemoveScheduleOverridesInput,
-  options?: OperationOptions<Tx>,
+  options?: MutationOptions<Tx>,
 ): Promise<Schedule> {
   input = snapshotInput(input);
   assertIdentifier(input.id, ["id"]);
   const dates = validateDates(input.dates);
+  const checkVersion = configurationGuard(options);
   options = validateOperationOptions(context, options);
 
   const operation = createOperationContext(context, tenantId);
@@ -49,6 +50,7 @@ export async function removeScheduleOverrides<Tx>(
   if (current === null) {
     throw new BookingError("NOT_FOUND", "Schedule not found");
   }
+  checkVersion(current);
 
   // Guard the whole aggregate: an interleaved schedule edit must fail instead of losing dates.
   const updatedAt = nextWriteInstant(operation.now, current.updatedAt);

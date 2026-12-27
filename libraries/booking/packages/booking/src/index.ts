@@ -61,6 +61,7 @@ export type {
 export type {
   OperationOptions,
   MutationOptions,
+  ExternalBusyOptions,
   SchedulingPolicy,
   ScheduleInput,
   PlacementOptions,
@@ -95,6 +96,8 @@ export type {
   ListBookingTypesInput,
 } from "./namespaces/booking-types.ts";
 export type {
+  AvailabilitySlot,
+  AvailabilityDraft,
   AvailabilityNamespace,
   InstantRangeInput,
   LocalDateRangeInput,

@@ -19,6 +19,7 @@ import { createBookingCancel } from "../services/bookings/cancel.ts";
 import { createBookingReschedule } from "../services/bookings/reschedule.ts";
 import type {
   MutationOptions,
+  ExternalBusyOptions,
   OperationOptions,
   PlacementOptions,
   StartedBookingOptions,
@@ -86,6 +87,8 @@ export interface GetBookingInput {
 
 /** Booking filters and cursor pagination. */
 export interface ListBookingsInput {
+  /** Any matching allocation. Supply 1..100 IDs instead of resourceId. Returns whole bookings. */
+  resourceIds?: readonly string[];
   resourceId?: string;
   bookingTypeId?: string;
   status?: BookingStatus;
@@ -128,7 +131,12 @@ export interface BookingsNamespace<
     options?: Staff extends true ? PlacementOptions<Tx> : OperationOptions<Tx>,
   ): Promise<Booking<MOut>>;
   /** Reserves the selected resources as a timed hold with the usual capacity, quota and availability checks. */
-  hold(input: HoldBookingInput<MIn>, options?: OperationOptions<Tx>): Promise<Booking<MOut>>;
+  hold(
+    input: HoldBookingInput<MIn>,
+    options?: Staff extends true
+      ? OperationOptions<Tx> & ExternalBusyOptions
+      : OperationOptions<Tx>,
+  ): Promise<Booking<MOut>>;
   /** Confirms a held booking strictly before its deadline, preserving allocations and seats. */
   confirm(input: ConfirmBookingInput, options?: MutationOptions<Tx>): Promise<Booking<MOut>>;
   /** Confirms a pending approval before its start, preserving allocations and seats. */
@@ -138,8 +146,29 @@ export interface BookingsNamespace<
   /** Creates 2..52 bookings in an owned transaction. Any refused occurrence rolls back the entire series. A concurrent scheduling configuration change can raise `VERSION_CONFLICT`. Caller-owned and bound transactions are unsupported. Idempotent replay returns current member state in original order. */
   createRecurring(
     input: CreateRecurringBookingInput<MIn>,
-    options?: OperationOptions<Tx>,
+    options?: Staff extends true
+      ? OperationOptions<Tx> & ExternalBusyOptions
+      : OperationOptions<Tx>,
   ): Promise<RecurringBookingResult<MOut>>;
+  /** Look up a live claim by operation and key. Unknown includes uncommitted and expired requests.
+   * Call outside transactions. Authorize the key and returned booking separately. This does not verify a payload. */
+  reconcile(
+    input: {
+      operation:
+        | "create"
+        | "hold"
+        | "confirm"
+        | "approve"
+        | "reject"
+        | "cancel"
+        | "reschedule"
+        | "createRecurring";
+      idempotencyKey: string;
+    },
+    options?: OperationOptions<Tx>,
+  ): Promise<
+    { status: "committed"; bookingId: string; seriesBookingIds?: string[] } | { status: "unknown" }
+  >;
   /** Gets a tenant-local booking with stored metadata unchanged; throws `NOT_FOUND`, `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */
   get(input: GetBookingInput, options?: OperationOptions<Tx>): Promise<Booking<MOut>>;
   /** Lists bookings ordered by start then ID, using opaque filter-bound cursors. Limits default to 50 and must be integers in 1..100. Ranges select overlapping booked intervals. Stored metadata is returned unchanged. Throws `VALIDATION_FAILED`, `SCHEMA_OUTDATED` or `ADAPTER_ERROR`. */

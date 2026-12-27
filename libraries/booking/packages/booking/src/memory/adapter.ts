@@ -82,6 +82,7 @@ export function memoryAdapter(options?: {
       roundRobin: true,
       historicalRoundRobin: true,
       bookingTransfers: true,
+      multiResourceList: true,
       capacity: true,
       holds: true,
       approvals: true,

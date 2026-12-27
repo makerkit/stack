@@ -475,6 +475,7 @@ export function postgresAdapter(
         roundRobin: true,
         historicalRoundRobin: true,
         bookingTransfers: true,
+        multiResourceList: true,
         capacity: true,
         holds: true,
         approvals: true,
@@ -496,6 +497,7 @@ export function postgresAdapter(
       joinTransaction: false,
       roundRobin: true,
       bookingTransfers: true,
+      multiResourceList: true,
       capacity: true,
       // A clocked decision needs a rollback boundary after checking the lock.
       ...(now === undefined ? { holds: true as const, approvals: true as const } : {}),

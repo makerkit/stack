@@ -1,4 +1,4 @@
-import type { Schedule } from "@makerkit/booking-core";
+import type { InstantInput, Schedule } from "@makerkit/booking-core";
 
 /**
  * Options for joining a caller-owned transaction when the adapter supports it.
@@ -35,8 +35,16 @@ export type SchedulingPolicy = {
   | { schedule?: never; schedules: Record<string, ScheduleInput> }
 );
 
+/** Trusted free/busy snapshot. Include an array (even if empty) for every candidate. */
+export interface ExternalBusyOptions {
+  externalBusy?: Readonly<
+    Record<string, readonly { startsAt: InstantInput; endsAt: InstantInput }[]>
+  >;
+}
+
 /** Trusted options for one specific start. Manual placement skips hours, grid, notice and window. */
 export type PlacementOptions<Tx = never> = OperationOptions<Tx> &
+  ExternalBusyOptions &
   (
     | { placement?: "scheduled"; allowEnded?: never; policy?: SchedulingPolicy }
     | {

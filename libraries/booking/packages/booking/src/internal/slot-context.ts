@@ -39,6 +39,7 @@ interface OccupiedRange extends SeatRange {
 }
 
 interface ResourceSchedule {
+  externalBusy?: IntervalMs[];
   resourceId: string;
   resourceVersion: number;
   schedule: Schedule;
@@ -272,7 +273,7 @@ export function validateSlotRequest(
   const eligibleResourceIds: string[] = [];
 
   // Every resource uses the same booking rules and start, but its own grid and conflicts.
-  for (const { resourceId, schedule, capacity = 1 } of resources) {
+  for (const { resourceId, schedule, capacity = 1, externalBusy = [] } of resources) {
     const result: ValidateBookingRequestResult =
       seats > capacity
         ? {
@@ -287,7 +288,7 @@ export function validateSlotRequest(
               resourceIds: [resourceId],
               startsAt,
               blocked: capacityBlockedRanges(blocked.get(resourceId) ?? [], capacity, seats),
-              externalBusy: [],
+              externalBusy,
               now,
             },
             manual

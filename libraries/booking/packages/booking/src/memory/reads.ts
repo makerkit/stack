@@ -1,3 +1,4 @@
+import { normalizeResourceIds, resourceFilter } from "../internal/resource-filter.ts";
 import {
   decode,
   encode,
@@ -112,12 +113,20 @@ export function createReads(
       },
       async list(input, options) {
         validateReadInput(input, "list");
+        // Capture request scope and bounds before the asynchronous cursor digest.
+        input = { ...input };
+        options = options === undefined ? undefined : { ...options };
         const range = input.range === undefined ? undefined : parseInterval(input.range);
+        const ids = input.resourceIds === undefined ? undefined : normalizeResourceIds(input);
+        const identity =
+          ids === undefined ? { resourceId: input.resourceId ?? null } : await resourceFilter(ids);
+        const selected = ids && new Set(ids);
         const rows = [...state(options).bookings.values()];
         const matching = rows.filter(
           (row) =>
             (input.resourceId === undefined ||
               row.allocations.some((allocation) => allocation.resourceId === input.resourceId)) &&
+            (selected === undefined || row.allocations.some((a) => selected.has(a.resourceId))) &&
             (input.bookingTypeId === undefined || row.bookingTypeId === input.bookingTypeId) &&
             (input.status === undefined || row.status === input.status) &&
             (range === undefined || (row.startsAt < range.endsAt && range.startsAt < row.endsAt)),
@@ -127,7 +136,7 @@ export function createReads(
           input,
           "bookings",
           {
-            resourceId: input.resourceId ?? null,
+            ...identity,
             bookingTypeId: input.bookingTypeId ?? null,
             status: input.status ?? null,
             startsAt: range?.startsAt ?? null,

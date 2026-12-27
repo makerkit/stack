@@ -2,7 +2,7 @@ import { nextWriteInstant } from "../../internal/clock.ts";
 import { configurationResult, scheduleSnapshot } from "../../internal/configuration-result.ts";
 import { BookingError } from "@makerkit/booking-core";
 import { assertCommandSucceeded, invalidCommandResult } from "../../internal/command-result.ts";
-import { validateOperationOptions } from "../../internal/operation-options.ts";
+import { configurationGuard, validateOperationOptions } from "../../internal/operation-options.ts";
 import { assertIdentifier, snapshotInput, validationError } from "../../internal/validation.ts";
 import { createOperationContext } from "../../internal/context.ts";
 import { validateScheduleBudget, validateScheduleOverrides } from "./validation.ts";
@@ -11,7 +11,7 @@ import type { Schedule } from "@makerkit/booking-core";
 import type { ServiceContext } from "../../internal/context.ts";
 import type { MetadataSchemas } from "../../metadata.ts";
 import type { DeleteScheduleInput, SetScheduleOverridesInput } from "../../namespaces/schedules.ts";
-import type { OperationOptions } from "../../options.ts";
+import type { MutationOptions, OperationOptions } from "../../options.ts";
 
 async function readSchedule<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
@@ -32,15 +32,17 @@ export async function setScheduleOverrides<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
   input: SetScheduleOverridesInput,
-  options?: OperationOptions<Tx>,
+  options?: MutationOptions<Tx>,
 ): Promise<Schedule> {
   input = snapshotInput(input);
   assertIdentifier(input.id, ["id"]);
   const overrides = validateScheduleOverrides(input.overrides);
+  const checkVersion = configurationGuard(options);
   options = validateOperationOptions(context, options);
 
   const operation = createOperationContext(context, tenantId);
   const current = await readSchedule(context, tenantId, input.id, options);
+  checkVersion(current);
   const replacedDates = new Set(overrides.map((override) => override.date));
   const retained = current.overrides.filter((override) => !replacedDates.has(override.date));
   validateScheduleBudget(current.rules, [...retained, ...overrides]);
@@ -76,13 +78,15 @@ export async function deleteSchedule<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
   input: DeleteScheduleInput,
-  options?: OperationOptions<Tx>,
+  options?: MutationOptions<Tx>,
 ): Promise<Schedule> {
   input = snapshotInput(input);
   assertIdentifier(input.id, ["id"]);
+  const checkVersion = configurationGuard(options);
   options = validateOperationOptions(context, options);
 
   const current = await readSchedule(context, tenantId, input.id, options);
+  checkVersion(current);
   const result = await context.adapter.execute(
     { type: "schedule.delete", tenantId, scheduleId: input.id, expectedVersion: current.version },
     options,

@@ -4,13 +4,14 @@
 
 - **[Messaging](libraries/messaging/README.md)** is a new library for contacting customers without app accounts. Schedule a reminder or replace a whole batch by version. Check consent before each attempt, set a deadline and limit how often a recipient hears from you. Use your own sender or the Twilio and Resend adapters. Only an explicit `ChannelUnavailableError` before acceptance permits fallback. Report a coded refusal with `MessageRejectedError`, list failed or unknown messages across subjects and resolve uncertain submissions without sending again.
 - **[Booking](libraries/booking/README.md)** supports time off, including open-ended closures, without creating bookings or spending quotas. List several resources in one call and reschedule a closure without losing its ID. Set `policy.gapMinutes` on scheduled staff calls for single-seat resources. The extra gap applies once between bookings, on top of their stored buffers.
+- **[Booking calendars](libraries/booking/README.md#calendar-and-scheduling)** can show remaining seats and exclude times when a host is busy on an external calendar. Staff can preview unsaved hours and booking rules, catch stale edits when saving, and load several resource lanes in one paged query. After a lost response, `bookings.reconcile` looks up the committed booking or series by tenant, operation and key without repeating the write. The application must verify the actor and original request.
 - **[Shared Inbox](libraries/shared-inbox/README.md)** adds opt-in delivery claims, provider receipts, retries after confirmed failures and tracking for replies sent outside the queue. List expired sends, authorize each delivery method and retry failed receipts. Check `retryable` before offering a resend. Late acceptance, delivery or read receipts can cancel queued retries. Legacy jobs without a job key keep using `reportDelivery`.
 - **[Stack Kit](libraries/stack-kit/README.md)** serializes work across `fromPg` wrappers for the same client so a worker cannot read another transaction's uncommitted messages.
 
 ### Upgrade notes
 
 - For [Messaging](libraries/messaging/README.md#upgrading-a-preview-installation), drain scheduling, cancellation and delivery workers before applying migrations through version 4. Deploy the new writers together.
-- For Booking, upgrade the packages together, apply migrations through version 3 and grant the server access to `resource_blocks`.
+- [Upgrade Booking](libraries/booking/README.md#upgrade-booking) packages together. Resource blocks require migrations through version 3 and server access to `resource_blocks`. The calendar features need no additional migration. Custom adapters must support `multiResourceList` before using `bookings.list({ resourceIds })`.
 - For Shared Inbox, drain older delivery writers including webhook consumers and retry handlers, apply migrations through version 3, key managed jobs by tenant and job key, then enable `managedDeliveries`. Drain legacy jobs on their original path.
 
 ## 1.1.2
@@ -24,7 +25,7 @@
 - **Hours and duration.** [Supply a policy for one call](libraries/booking/packages/booking/README.md#server-scheduling-options) to use hours from your own calendar or change the length of a visit. Stored settings stay unchanged.
 - **Walk-ins.** Manual placement accepts an in-progress visit outside public hours. To [record a visit after it ends](libraries/booking/packages/booking/README.md#record-a-visit-after-it-ends), staff can opt into `allowEnded: true`. Conflicts, buffers, capacity, limits and approval deadlines still apply.
 
-Upgrade the Booking packages you use together. No database migration is required. Existing calls keep their scheduling rules. See [upgrading Booking](libraries/booking/README.md#upgrade-to-booking-110) for adapter and client requirements.
+Upgrade the Booking packages you use together. No database migration is required. Existing calls keep their scheduling rules. See [upgrading Booking](libraries/booking/README.md#upgrade-booking) for adapter and client requirements.
 
 ## 1.1.1
 

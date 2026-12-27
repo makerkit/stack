@@ -1,3 +1,4 @@
+import { normalizeResourceIds, resourceFilter, validateText } from "../internal/resource-filter.ts";
 import { parseInstant, parseInterval } from "@makerkit/booking-core";
 import type { Instant, InstantInput, Page } from "@makerkit/booking-core";
 import type { BlockResult, BlockStore } from "../adapter.ts";
@@ -12,7 +13,6 @@ import {
   assertString,
   parseField,
   snapshotInput,
-  snapshotArray,
   validationError,
 } from "../internal/validation.ts";
 import type { MetadataSchemas } from "../metadata.ts";
@@ -81,12 +81,6 @@ export function requireBlocks<Tx>(context: Context<Tx>): BlockStore<Tx> {
   return context.adapter.blocks;
 }
 
-function validateText(value: string, path: string) {
-  if (value.includes("\u0000") || /[\uD800-\uDFFF]/u.test(value)) {
-    throw validationError("invalid_text", undefined, [path]);
-  }
-}
-
 function validateKey(key: string | undefined) {
   if (key === undefined) return;
   assertIdentifier(key, ["idempotencyKey"]);
@@ -108,22 +102,7 @@ function blockResources(filter: ListBlocksInput) {
     validateText(filter.resourceId, "resourceId");
     return [filter.resourceId];
   }
-  const ids = snapshotArray(filter.resourceIds, ["resourceIds"], (length) => {
-    if (!length || length > 100) throw validationError("out_of_range", length, ["resourceIds"]);
-  }).map((id, i) => {
-    assertIdentifier(id, ["resourceIds", i]);
-    validateText(id, "resourceIds");
-    return id;
-  });
-  return [...new Set(ids)].sort();
-}
-
-async function resourceFilter(ids: string[]) {
-  if (ids.length === 1) return { resourceId: ids[0]! };
-  // Keep a page of long identifiers within the cursor size limit.
-  const bytes = new TextEncoder().encode(JSON.stringify(ids));
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-  return { resourceIds: Array.from(new Uint8Array(digest)).join(".") };
+  return normalizeResourceIds(filter);
 }
 
 function bounds(startsAt: InstantInput, endsAt: InstantInput | null) {

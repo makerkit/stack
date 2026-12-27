@@ -77,6 +77,10 @@ These rules apply to resources, schedules and booking types alike. Creates are i
 
 `defaultScheduleId: null` clears a resource default, unless an active booking type uses it through an assignment without its own schedule: that throws `VALIDATION_FAILED/schedule_required` with path `["defaultScheduleId"]`, checked again inside the write. Booking type writes check the same rule from the other side: an active assignment without its own schedule needs its resource's default, or `create`/`update` throw `schedule_required` with path `["assignments", index, "scheduleId"]`.
 
+### Save changes against an editor revision
+
+Capture each record's version when the editor opens. Pass it in the second argument, for example `tenant.resources.update({ id: resource.id, name: "Studio" }, { expectedVersion: resource.version })`. Resources and booking types accept this option on update and archive. Schedules accept it on update, delete, setOverrides and removeOverrides. A stale version raises `VERSION_CONFLICT`. When saving several changes together, use a transaction and pass each returned schedule version to the next override call. Capture the booking type version independently. Omitting the option preserves the loaded-version guard.
+
 ## Resource blocks
 
 After authorizing the staff member in your app, use `tenant.staff().blocks` to reserve an entire resource. The interval is half-open and may exceed 366 days. Supply `endsAt: null` for an indefinite closure. For a full local day, convert consecutive local midnights to instants in the resource's time zone.
@@ -207,6 +211,40 @@ different UTC instants. Display the offset and submit the selected instant. On a
 skipped calendar day, an explicit override on the receiving date controls bookable
 hours, including a full closure. Raw `expandSchedule` from `@makerkit/booking-core` still projects nominal hours.
 
+### Compare unsaved settings and host calendars
+
+Use `tenant.staff().availability.list` on the server. Load authorized host free/busy intervals for the entire buffered window, including any time outside the visible date range. An empty array means the host is free. An omitted candidate in an explicit map raises a validation error. Fail the request if the provider cannot confirm availability.
+
+```ts
+const draftSlots = await tenant.staff().availability.list(
+  {
+    bookingTypeId: bookingType.id,
+    dates: { from: visitDate, to: visitDate, timeZone: "UTC" },
+    includeRemainingSeats: true,
+  },
+  {
+    externalBusy: {
+      [resource.id]: [{ startsAt: visitDate + "T11:00:00Z", endsAt: visitDate + "T11:30:00Z" }],
+    },
+    policy: {
+      schedule: { timeZone: "UTC", rules: [{ weekday: 1, start: "09:00", end: "16:00" }] },
+    },
+    draft: {
+      durationMinutes: 45,
+      slotIntervalMinutes: 15,
+      bufferAfterMinutes: 10,
+      bookingLimits: null,
+    },
+  },
+);
+```
+
+Use the actual type and assigned resource IDs. The list-only `draft` also accepts `bufferBeforeMinutes`, `minNoticeMinutes`, `bookingWindow` and `requiresConfirmation`. Omitted fields inherit saved rules. Set `bookingLimits: null` to clear caps in the preview. Specify duration in one place. Preview keeps existing allocations, holds and closures and changes no versions.
+
+The example previews 45-minute appointments with a 10-minute buffer after each one. A start at 10:15 would occupy the host until 11:10 and conflict with the 11:00 meeting. A start at 11:30 can use the host as soon as that meeting ends.
+
+Supply a fresh `externalBusy` snapshot to staff list, listForReschedule, check, create, hold, reschedule and createRecurring calls. Include each assigned resource and every occurrence. Use an empty array for a known free resource. Omitting the option skips the external check. Passing an explicit `undefined` or leaving a candidate out of a supplied snapshot fails validation. Intervals are half-open and block all seats. Snapshots stay outside storage, hooks and request identity. The provider can change after the read. The application owns synchronization, authorization and handling provider failures. Keep private guest overlays separate.
+
 ### Find a time to move an existing booking
 
 `availability.listForReschedule` takes a `bookingId` and one range form, and returns `{ bookingVersion, slots }`. The booking must be confirmed. A started booking requires `allowStarted: true`. Pass `bookingVersion` to `bookings.reschedule` as `expectedVersion`, as the example under [Bookings and history](#bookings-and-history) does.
@@ -219,12 +257,14 @@ After authorizing the staff member in your application, call `const staff = clie
 
 Construct options on the server and pass them as the second argument alongside `transaction` or `expectedVersion` where supported. Never forward a request body as options. The staff view itself does no authorization.
 
-| Option                | Operations                                                                      | Effect                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `allowStarted: true`  | `listForReschedule`, `reschedule`, `cancel`                                     | Skip only the original start cutoff. Status and version checks still apply.                             |
-| `policy`              | `list` and `check` on availability, `listForReschedule`, `create`, `reschedule` | Replace hours, duration or spacing for this call. Use the same policy on preview and write.             |
-| `placement: "manual"` | `availability.check`, `bookings.create`, `bookings.reschedule`                  | Skip notice, booking window, grid and hours for a specific start. Lists always use scheduled placement. |
-| `allowEnded: true`    | Manual `check`, `create`, `reschedule`                                          | Allow the visit to have ended. Rescheduling also requires `allowStarted: true`.                         |
+| Option                | Operations                                                                              | Effect                                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `externalBusy`        | `list`, `listForReschedule`, `check`, `create`, `hold`, `reschedule`, `createRecurring` | Exclude supplied host conflicts for this evaluation.                                                    |
+| `draft`               | `availability.list`                                                                     | Preview unsaved booking rules against current occupancy without writing.                                |
+| `allowStarted: true`  | `listForReschedule`, `reschedule`, `cancel`                                             | Skip only the original start cutoff. Status and version checks still apply.                             |
+| `policy`              | `list` and `check` on availability, `listForReschedule`, `create`, `reschedule`         | Replace hours, duration or spacing for this call. Use the same policy on preview and write.             |
+| `placement: "manual"` | `availability.check`, `bookings.create`, `bookings.reschedule`                          | Skip notice, booking window, grid and hours for a specific start. Lists always use scheduled placement. |
+| `allowEnded: true`    | Manual `check`, `create`, `reschedule`                                                  | Allow the visit to have ended. Rescheduling also requires `allowStarted: true`.                         |
 
 For example, the clinic opens on Monday evening for longer consultations. Use the same server-owned options to find a time, check the selection and book it. Only the write reserves the slot.
 
@@ -315,6 +355,8 @@ the original seat count, and cancelling releases it.
 
 Capacity is fixed for a resource's lifetime.
 
+Pass `includeRemainingSeats: true` to either availability list method to receive `remainingSeats` on each slot. This is the largest party that fits before the proposed booking, based on peak occupancy during the buffered interval. Collective slots take the minimum across required resources. Round-robin slots take the maximum on one eligible host. Moves exclude the existing booking. Recheck at placement.
+
 ## Bookings and history
 
 A booking is `held`, `pending`, `confirmed`, `cancelled`, `rejected` or `expired`. The first three reserve their resources. Every write returns the booking, except `createRecurring`, which returns `{ seriesId, bookings }`.
@@ -377,6 +419,8 @@ Fresh booking mutations and their after hooks describe the version written by th
 ### Lists and pagination
 
 `bookings.list` filters by `resourceId`, `bookingTypeId`, `status` and an instant `range`, which selects bookings whose booked interval overlaps it. Booking lists order by `(startsAt, id)`. Configuration lists order by ID; schedule filters `resourceId` and `shared` intersect.
+
+For a lane view, pass `resourceIds` instead of `resourceId` to `bookings.list`. Supply 1 to 100 IDs. The built-in adapters filter before pagination and return each booking once with all allocations. Reordering or repeating IDs preserves the cursor. Authorize the entire projection before returning it. Custom adapters must implement the filter and advertise `multiResourceList: true`.
 
 All list pages return `{ items, nextCursor }`. `nextCursor` is `null` on the last page. Otherwise pass it back as `cursor` with the same filters; a cursor used with different filters fails with `invalid_cursor`. Page limits default to 50 and must be integers in 1..100.
 
@@ -468,11 +512,17 @@ const approved = await tenant.bookings.approve(
 
 Keys are scoped by tenant and operation (`blocks.create`, `blocks.reschedule`, `blocks.cancel`, `bookings.create`, `bookings.hold`, `bookings.confirm`, `bookings.approve`, `bookings.reject`, `bookings.cancel`, `bookings.reschedule`, `bookings.createRecurring`). Successful claims last 24 hours from the service operation clock; failures leave no claim. Active-claim lookup uses adapter wall time. If a keyed operation’s expiry is already in the past because its service clock lags, it fails with `VALIDATION_FAILED` / `idempotency_clock_skew`. Give the adapter the service's clock (`memoryAdapter({ clock })`, `postgresAdapter(executor, { clock })`), or keep the service clock aligned with adapter time. Expired claims stop replaying even before purge; reuse then represents a new attempt.
 
-Hash version 1 is lowercase SHA-256 of UTF-8 canonical JSON. Object keys sort recursively in UTF-16 order; array order is preserved. Instants normalize to UTC milliseconds. Omitted attendees and metadata become `[]` and `{}` (including attendee metadata). Other absent optional fields are omitted. Explicit resource, duration, attendee optional fields, cancellation reason and caller `expectedVersion` remain distinguishable from omission. Raw validated metadata is hashed before schema transformation. Create hashes booking type, start, attendees, metadata and supplied resource/duration; cancel hashes ID and supplied reason; reschedule hashes ID and normalized destination start. An explicit policy duration, manual placement and each enabled permission (`allowStarted`, `allowEnded`) also count toward request identity. Replacement hours and gaps are configuration, so a successful request replays when they change. Keys, tenant (already scoped), generated IDs/events, clock, resolved configuration and transaction handles are excluded.
+Hash version 1 is lowercase SHA-256 of UTF-8 canonical JSON. Object keys sort recursively in UTF-16 order; array order is preserved. Instants normalize to UTC milliseconds. Omitted attendees and metadata become `[]` and `{}` (including attendee metadata). Other absent optional fields are omitted. Explicit resource, duration, attendee optional fields, cancellation reason and caller `expectedVersion` remain distinguishable from omission. Raw validated metadata is hashed before schema transformation. Create hashes booking type, start, attendees, metadata and supplied resource/duration; cancel hashes ID and supplied reason; reschedule hashes ID and normalized destination start. An explicit policy duration, manual placement and each enabled permission (`allowStarted`, `allowEnded`) also count toward request identity. Replacement hours, gaps and host busy intervals are configuration, so a successful request replays when they change. Keys, tenant (already scoped), generated IDs/events, clock, resolved configuration and transaction handles are excluded.
 
 For a block, the creation key covers the resource, normalized start, end (including an explicit `null`) and reason. An omitted reason becomes `null`. The reschedule key covers the block ID and both normalized bounds, including a `null` end. The cancellation key covers the block ID. A matching key returns the current block, even if staff have since moved or cancelled it.
 
 For a booking, a matching active claim returns the original booking in its **current state**, before mutable eligibility/version checks, without appending an event. Recurring replay returns the current members in occurrence order. A changed request with the same key raises `IDEMPOTENCY_KEY_REUSED`.
+
+### Recover a lost response
+
+Call `tenant.bookings.reconcile({ operation: "create", idempotencyKey: key })` outside any transaction. Use the exact booking method name as the operation. A live claim returns `{ status: "committed", bookingId }`. For `createRecurring`, `bookingId` is the first booking ID and the result includes `seriesBookingIds` in occurrence order. Authorize each ID and load its current state. The lookup performs no writes, invokes no hooks and compares no payload. Bind each key to one authenticated actor and intent in the application.
+
+`{ status: "unknown" }` covers requests still in flight, failed operations and claims past the 24-hour lifetime. Absence alone cannot establish that another attempt is safe.
 
 ### Snapshot buffers
 

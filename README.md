@@ -57,7 +57,7 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 
 | Library                                                | Use it to                                                                                             |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| [Booking](libraries/booking/README.md)                 | Find slots, reserve seats, block time off and set gaps between appointments.                          |
+| [Booking](libraries/booking/README.md)                 | Check host calendars, show open seats, reserve appointments and block time off.                       |
 | [Forms](libraries/forms/README.md)                     | Publish form revisions, save drafts, and collect submissions with conditional steps.                  |
 | [Files](libraries/files/README.md)                     | Resume private uploads to R2 or S3-compatible storage, verify the bytes, and attach files to records. |
 | [Imports](libraries/imports/README.md)                 | Map CSV columns, preview changes, resume a run, and reconcile every row.                              |
