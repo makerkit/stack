@@ -1103,6 +1103,159 @@ importers:
         specifier: 'catalog:'
         version: 8.23.1
 
+  libraries/workflows:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261203.1
+      '@electric-sql/pglite':
+        specifier: 'catalog:'
+        version: 0.6.3
+      '@makerkit/approvals':
+        specifier: workspace:^
+        version: link:../approvals
+      '@makerkit/booking':
+        specifier: workspace:^
+        version: link:../booking/packages/booking
+      '@makerkit/conversations':
+        specifier: workspace:^
+        version: link:../conversations
+      '@makerkit/entitlements':
+        specifier: workspace:^
+        version: link:../entitlements
+      '@makerkit/forms':
+        specifier: workspace:^
+        version: link:../forms/packages/forms
+      '@makerkit/forms-postgres':
+        specifier: workspace:^
+        version: link:../forms/packages/postgres
+      '@makerkit/imports':
+        specifier: workspace:^
+        version: link:../imports/packages/imports
+      '@makerkit/limits':
+        specifier: workspace:^
+        version: link:../limits/packages/limits
+      '@makerkit/notifications':
+        specifier: workspace:^
+        version: link:../notifications
+      '@makerkit/shared-inbox':
+        specifier: workspace:^
+        version: link:../shared-inbox
+      '@makerkit/stack-kit':
+        specifier: workspace:^
+        version: link:../stack-kit
+      '@makerkit/usage-metering':
+        specifier: workspace:^
+        version: link:../usage-metering
+      '@makerkit/workflows':
+        specifier: workspace:^
+        version: link:packages/workflows
+      '@makerkit/workflows-cloudflare':
+        specifier: workspace:^
+        version: link:packages/cloudflare
+      '@makerkit/workflows-core':
+        specifier: workspace:^
+        version: link:packages/core
+      '@makerkit/workflows-drizzle':
+        specifier: workspace:^
+        version: link:packages/drizzle
+      '@makerkit/workflows-postgres':
+        specifier: workspace:^
+        version: link:packages/postgres
+      '@makerkit/workflows-testing':
+        specifier: workspace:^
+        version: link:packages/testing
+      '@types/pg':
+        specifier: 'catalog:'
+        version: 8.23.1
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.45.4(@cloudflare/workers-types@5.20261203.1)(@electric-sql/pglite@0.6.3)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)(postgres@4.3.0)
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
+      miniflare:
+        specifier: 'catalog:'
+        version: 5.20261208.1(@types/node@26.6.12)
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
+
+  libraries/workflows/packages/cloudflare:
+    dependencies:
+      '@makerkit/workflows':
+        specifier: workspace:^
+        version: link:../workflows
+      '@makerkit/workflows-core':
+        specifier: workspace:^
+        version: link:../core
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261203.1
+
+  libraries/workflows/packages/core:
+    dependencies:
+      '@makerkit/stack-kit':
+        specifier: workspace:^
+        version: link:../../../stack-kit
+
+  libraries/workflows/packages/drizzle:
+    dependencies:
+      '@makerkit/stack-kit':
+        specifier: workspace:^
+        version: link:../../../stack-kit
+      '@makerkit/workflows':
+        specifier: workspace:^
+        version: link:../workflows
+      '@makerkit/workflows-postgres':
+        specifier: workspace:^
+        version: link:../postgres
+    devDependencies:
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.45.4(@cloudflare/workers-types@5.20261208.1)(@electric-sql/pglite@0.6.3)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)(postgres@4.3.0)
+
+  libraries/workflows/packages/postgres:
+    dependencies:
+      '@makerkit/stack-kit':
+        specifier: workspace:^
+        version: link:../../../stack-kit
+      '@makerkit/workflows':
+        specifier: workspace:^
+        version: link:../workflows
+      '@makerkit/workflows-core':
+        specifier: workspace:^
+        version: link:../core
+
+  libraries/workflows/packages/testing:
+    dependencies:
+      '@makerkit/stack-kit':
+        specifier: workspace:^
+        version: link:../../../stack-kit
+      '@makerkit/workflows':
+        specifier: workspace:^
+        version: link:../workflows
+      '@makerkit/workflows-core':
+        specifier: workspace:^
+        version: link:../core
+      '@makerkit/workflows-postgres':
+        specifier: workspace:^
+        version: link:../postgres
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 'catalog:'
+        version: 0.6.3
+
+  libraries/workflows/packages/workflows:
+    dependencies:
+      '@makerkit/stack-kit':
+        specifier: workspace:^
+        version: link:../../../stack-kit
+      '@makerkit/workflows-core':
+        specifier: workspace:^
+        version: link:../core
+
 packages:
 
   '@andrewbranch/untar.js@1.0.4':

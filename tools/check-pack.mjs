@@ -217,6 +217,7 @@ const ROOT_OPTIONAL_PEERS = {
   // The root entry is the package's only entry: a Durable Object class over `cloudflare:workers`,
   // which only the Workers types declare.
   "@makerkit/forms-yjs-cloudflare": [WORKERS_TYPES],
+  "@makerkit/workflows-cloudflare": [WORKERS_TYPES],
 };
 
 /**
