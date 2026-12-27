@@ -167,9 +167,9 @@ The entry exports `resources`, `resourceBlocks`, `schedules`, `scheduleRules`, `
 
 Apply Booking migrations through version 3 before using this release. Direct reads of `resourceBlocks`
 include private reasons and cancelled closures. Prefer `client.blocks.list` for a
-calendar that only needs active intervals. To create or release a closure inside
-a Drizzle transaction, pass `{ transaction: tx }` to `client.staff().blocks.create`
-or `client.staff().blocks.cancel` after authorizing staff.
+calendar that only needs active intervals. After authorizing staff, pass
+`{ transaction: tx }` to `create`, `reschedule` or `cancel` on `client.staff().blocks`
+to make the change inside a Drizzle transaction.
 
 A hold stops reserving its slot at `holdExpiresAt`, but its row reads `held` until
 `maintenance.expireHolds()` records the expiry. Treat a `held` booking whose

@@ -16,9 +16,10 @@ import type {
   MessageInput,
   MessagePosition,
   MessageRequest,
+  MessageSettlement,
   ProviderReference,
 } from "./index.ts";
-import { invalidId, invalidInput } from "./errors.ts";
+import { invalidId, invalidInput, safeProviderCode } from "./errors.ts";
 import type {
   ScheduleInput,
   ScheduleItem,
@@ -50,7 +51,8 @@ const publicationFields = [
   "payload",
 ];
 const filterFields = ["subject", "recipientId", "topics"];
-const listFields = [...filterFields, "limit", "cursor", "status"];
+const listFilterFields = [...filterFields, "status"];
+const listFields = [...listFilterFields, "limit", "cursor"];
 
 function copyPayload(input: unknown): JsonObject {
   if (!isObject(input)) throw invalidInput("payload", "not_object");
@@ -156,6 +158,36 @@ export function copyReference(input: ProviderReference): ProviderReference {
   return { mailbox, providerId };
 }
 
+/** Freeze the outcome before acquiring a connection, including the conflict recovery path. */
+export function copySettlement(input: MessageSettlement): MessageSettlement {
+  const state = input.state;
+  switch (state) {
+    case "sent":
+      return { state, reference: copyReference(input.reference) };
+    case "failed": {
+      const { errorCode } = input;
+      if (errorCode === "PERMANENT_FAILURE" || errorCode === "MESSAGE_NOT_SENT")
+        return { state, errorCode };
+      if (typeof errorCode !== "string" || !errorCode.startsWith("PROVIDER_"))
+        throw invalidInput("errorCode", "invalid_failure");
+      return {
+        state,
+        errorCode: `PROVIDER_${safeProviderCode(errorCode.slice("PROVIDER_".length))}`,
+      };
+    }
+    case "unknown":
+      return { state, errorCode: input.errorCode };
+    case "pending":
+      return { state, errorCode: input.errorCode, delayMs: input.delayMs };
+    case "fallback":
+      return { state, errorCode: input.errorCode };
+    case "expired":
+      return { state };
+    default:
+      throw invalidInput("state", "invalid_settlement");
+  }
+}
+
 function parseTopics(input: MessageFilter["topics"]): NonNullable<MessageFilter["topics"]> {
   if (!Array.isArray(input) || input.length < 1 || input.length > 100) {
     throw invalidInput("topics", "out_of_range");
@@ -166,10 +198,13 @@ function parseTopics(input: MessageFilter["topics"]): NonNullable<MessageFilter[
   return [first, ...rest];
 }
 
-function parseAudience(input: Omit<MessageFilter, "subject">) {
-  const { recipientId } = input;
-  if ("recipientId" in input) assertId(recipientId, "recipientId", invalidId);
-  const topics = "topics" in input ? parseTopics(input.topics) : undefined;
+function parseAudience(input: Omit<MessageFilter, "subject">, keys: readonly PropertyKey[]) {
+  let recipientId: string | undefined;
+  if (keys.includes("recipientId")) {
+    recipientId = input.recipientId;
+    assertId(recipientId, "recipientId", invalidId);
+  }
+  const topics = keys.includes("topics") ? parseTopics(input.topics) : undefined;
   return {
     ...(recipientId === undefined ? {} : { recipientId }),
     ...(topics === undefined ? {} : { topics }),
@@ -178,20 +213,20 @@ function parseAudience(input: Omit<MessageFilter, "subject">) {
 
 export function parseCancellation(input: CancelMessagesInput): CancelMessagesInput {
   if (!isObject(input)) throw invalidInput("cancel", "not_object");
-  // Never silently drop an unknown selector on a bulk cancellation.
-  const keys = Object.keys(input);
-  if ("id" in input) {
+  // Capture even non-enumerable selectors before a getter can remove one.
+  const keys = Reflect.ownKeys(input);
+  if (keys.includes("id")) {
     const { id } = input;
     assertId(id, "id", invalidId);
     if (keys.length !== 1) throw invalidInput("cancel", "mixed_filters");
     return { id };
   }
-  if (keys.some((key) => !filterFields.includes(key))) {
+  if (keys.some((key) => typeof key !== "string" || !filterFields.includes(key))) {
     throw invalidInput("cancel", "unknown_filter");
   }
   const { subject } = input;
   assertId(subject, "subject", invalidId);
-  return { subject, ...parseAudience(input) };
+  return { subject, ...parseAudience(input, keys) };
 }
 
 function parsePosition(
@@ -216,27 +251,35 @@ function parsePosition(
   return { sendAt, id };
 }
 
-export function parseList(input: ListMessagesInput, tenantId: string) {
+export function parseListFilter(
+  input: MessageListFilter,
+  allowed = listFilterFields,
+): MessageListFilter {
   if (!isObject(input)) throw invalidInput("list", "not_object");
-  if (Object.keys(input).some((key) => !listFields.includes(key))) {
+  const keys = Reflect.ownKeys(input);
+  if (keys.some((key) => typeof key !== "string" || !allowed.includes(key))) {
     throw invalidInput("list", "unknown_filter");
   }
+  let status: MessageListFilter["status"];
+  if (keys.includes("status")) {
+    status = input.status;
+    if (status !== "unknown" && status !== "failed") throw invalidInput("status", "unknown");
+  }
+  if (status && !keys.includes("subject")) return { ...parseAudience(input, keys), status };
+  const { subject } = input;
+  assertId(subject, "subject", invalidId);
+  return { ...parseAudience(input, keys), subject, ...(status ? { status } : {}) };
+}
+
+export function parseList(input: ListMessagesInput, tenantId: string) {
+  const filter = parseListFilter(input, listFields);
   const { limit = 25, cursor = null } = input;
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw invalidInput("limit", "out_of_range");
-  const { subject, status } = input;
-  if ("status" in input && status !== "unknown" && status !== "failed")
-    throw invalidInput("status", "unknown");
-  if ("subject" in input || !status) assertId(subject, "subject", invalidId);
-  const audience = parseAudience(input);
-  const filter: MessageListFilter =
-    subject === undefined
-      ? { ...audience, status: status! }
-      : { ...audience, subject, ...(status ? { status } : {}) };
   return {
     filter,
     limit,
-    after: cursor === null ? null : parsePosition(cursor, tenantId, status),
+    after: cursor === null ? null : parsePosition(cursor, tenantId, filter.status),
   };
 }
 

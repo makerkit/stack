@@ -238,6 +238,28 @@ describeWithDatabase("managed inbox delivery races", () => {
     }
   });
 
+  test("acceptance waiting behind a retry cancels the new job before it can send", async () => {
+    const inbox = client(root);
+    const { actor, messageId, lease } = await claim(inbox, "accept-after-retry");
+    const reference = { mailbox: "sms", providerId: "accept-after-retry" };
+    await inbox.deliveries.settle(actor, lease, { status: "failed", reference });
+    const { result } = await root.transaction(async (tx) => {
+      expect(
+        await inbox.inTransaction(tx).deliveries.retry(actor, { messageId, expectedRevision: 2 }),
+      ).toEqual({ status: "queued" });
+      const racing = blocked(
+        client(other).deliveries.receipt(actor, { reference, status: "sent" }),
+      );
+      await racing.waiting;
+      return racing;
+    });
+    expect(await result).toEqual({ status: "recorded" });
+    expect(await inbox.deliveries.claim(actor, { messageId })).toEqual({
+      status: "settled",
+      outcome: "cancelled",
+    });
+  });
+
   test("a late delivery committed before a waiting claim suppresses the queued resend", async () => {
     const inbox = client(root);
     const { actor, messageId, lease } = await claim(inbox, "late-delivery");
@@ -298,6 +320,16 @@ describeWithDatabase("managed inbox delivery races", () => {
     expect(await inbox.deliveries.settle(actor, next, { status: "failed" })).toEqual({
       status: "recorded",
     });
+    expect(await inbox.deliveries.get(actor, messageId)).toMatchObject({
+      status: "failed",
+      priorReceiptStatus: "read",
+      retryable: false,
+    });
+    expect(
+      (await inbox.deliveries.list(actor, { status: "failed" })).items.find(
+        (r) => r.messageId === messageId,
+      ),
+    ).toMatchObject({ priorReceiptStatus: "read", retryable: false });
     expect(
       await inbox.deliveries.retry(actor, { messageId, expectedRevision: next.revision + 1 }),
     ).toEqual({ status: "stale" });
@@ -393,5 +425,63 @@ describeWithDatabase("managed inbox delivery races", () => {
       reference: null,
       receipt: null,
     });
+  });
+
+  test("a recovery scan does not expose a deleted ticket's provider data after authorization", async () => {
+    const inbox = client(root);
+    const { actor, lease } = await claim(inbox, "old-issue");
+    await inbox.deliveries.settle(actor, lease, {
+      status: "failed",
+      reference: { mailbox: "private", providerId: "old" },
+    });
+    const reader = client(other, {
+      async authorize(request) {
+        if (request.operation !== "deliver" || request.conversationId !== actor.conversationId)
+          return false;
+        await root.query(
+          `DELETE FROM "${schemas.inbox}".ticket WHERE tenant_id=$1 AND conversation_id=$2`,
+          ["tenant", actor.conversationId],
+        );
+        return true;
+      },
+    });
+    expect((await reader.deliveries.list(actor, { status: "failed" })).items).toEqual([]);
+  });
+
+  test("legacy report authorization observes a concurrent reassignment", async () => {
+    const legacy = (executor: TransactionalSqlExecutor) =>
+      client(executor, {
+        store: postgresSharedInboxStore(executor, { schema: schemas.inbox }),
+        async enqueueReply() {},
+        async authorize(request) {
+          if (request.operation !== "deliver") return true;
+          const { rows } = await request.tx.query(
+            `SELECT 1 FROM "${schemas.inbox}".ticket WHERE tenant_id=$1 AND conversation_id=$2 AND assignee_id IS NULL`,
+            [request.actor.tenantId, request.conversationId],
+          );
+          return rows.length === 1;
+        },
+      });
+    const inbox = legacy(root);
+    const { actor, messageId } = await reply(inbox, "legacy-reassigned");
+    const { result } = await root.transaction(async (tx) => {
+      const assignment = await inbox.inTransaction(tx).execute({
+        ...actor,
+        type: "assign",
+        key: "reassign",
+        assigneeId: "another",
+        expectedRevision: 1,
+      });
+      expect(assignment.status).toBe("applied");
+      const racing = blocked(
+        legacy(other)
+          .reportDelivery(actor, { messageId, expectedRevision: 0, status: "failed" })
+          .catch((error: unknown) => ({ status: (error as { code: string }).code })),
+      );
+      await racing.waiting;
+      return racing;
+    });
+    expect(await result).toEqual({ status: "NOT_FOUND" });
+    expect((await inbox.delivery(actor, messageId))?.status).toBe("queued");
   });
 });

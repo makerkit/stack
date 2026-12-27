@@ -375,6 +375,25 @@ it("validates raw adapter closures and compares instants independently of their 
   expect((await client.blocks.list({ resourceId, range })).items).toEqual([]);
 });
 
+it("rejects immutable fields on raw block moves without moving or claiming a key", async () => {
+  const { adapter, staff } = await fixture();
+  const original = await staff.blocks.create({ ...lunch, reason: "Lunch" });
+  const move = { id: original.id, startsAt: at("12:30"), endsAt: null };
+  const claim = { scope: "blocks.reschedule", key: "edit" };
+  for (const extra of [{ resourceId: "other" }, { reason: null }, { cancelledAt: null }]) {
+    await expect(
+      adapter.blocks!.write({
+        tenantId: "clinic",
+        type: "block.reschedule",
+        block: { ...move, ...extra },
+        idempotency: { ...claim, requestHash: "a".repeat(64), expiresAt: at("12:00") },
+      }),
+    ).rejects.toMatchObject({ code: "ADAPTER_ERROR", details: { reason: "command_invalid" } });
+  }
+  expect(await adapter.read.idempotency.find({ tenantId: "clinic", ...claim })).toBeNull();
+  expect((await staff.blocks.list({ resourceId, range })).items).toEqual([original]);
+});
+
 it("normalizes adapter query offsets and requires explicit private-reason access", async () => {
   const { adapter, staff } = await fixture();
   await staff.blocks.create({ ...lunch, reason: "private" });

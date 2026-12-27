@@ -160,6 +160,47 @@ describe("Booking installation", () => {
     });
   });
 
+  it("moves an existing v2 closure and reads its reschedule claim after upgrading", async () => {
+    await withDatabase(async (executor) => {
+      const v2 = { ...migrations, migrations: migrations.migrations.slice(0, 2) };
+      await migrate({ executor, migrations: v2 });
+      await seedDriverReferences(executor);
+      const adapter = postgresAdapter(executor);
+      const tenantId = "driver-tenant";
+      const blocks = createBooking({ adapter }).forTenant(tenantId).staff().blocks;
+      const original = await blocks.create({
+        resourceId: "host",
+        startsAt: "2026-02-10T09:00Z",
+        endsAt: null,
+        reason: "Lunch",
+      });
+      expect((await migrate({ executor, migrations })).applied).toMatchObject([{ version: 3 }]);
+      const move = { id: original.id, startsAt: "2026-02-10T11:00:00.000Z", endsAt: null };
+      await expect
+        .soft(
+          adapter.blocks!.write({
+            type: "block.reschedule",
+            tenantId,
+            idempotency: null,
+            block: { ...original, ...move },
+          }),
+        )
+        .rejects.toMatchObject({ code: "ADAPTER_ERROR", details: { reason: "command_invalid" } });
+      expect(await blocks.reschedule({ ...move, idempotencyKey: "edit" })).toEqual({
+        ...original,
+        ...move,
+      });
+      const claim = await adapter.read.idempotency.find({
+        tenantId,
+        scope: "blocks.reschedule",
+        key: "edit",
+      });
+      expect(claim).toMatchObject({ blockId: original.id, bookingId: null });
+      const cancelled = await blocks.cancel({ id: original.id });
+      expect(await blocks.reschedule({ ...move, idempotencyKey: "edit" })).toEqual(cancelled);
+    });
+  });
+
   it("rejects a mismatched ledger without modifying the stored rows", async () => {
     await withDatabase(async (executor, client) => {
       await migrate({ executor, migrations });

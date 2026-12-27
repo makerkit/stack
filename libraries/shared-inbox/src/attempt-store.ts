@@ -123,7 +123,12 @@ export function bindAttempts(
           to_char(lease_expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "leaseExpiresAt",
           mailbox, provider_id AS "providerId", error_code AS "errorCode", error_message AS "errorMessage",
           receipt_status AS "receiptStatus", receipt_error_code AS "receiptErrorCode",
-          receipt_error_message AS "receiptErrorMessage"`;
+          receipt_error_message AS "receiptErrorMessage",
+          (SELECT earlier.receipt_status FROM ${table} earlier
+           WHERE earlier.tenant_id=d.tenant_id AND earlier.conversation_id=d.conversation_id
+             AND earlier.message_id=d.message_id AND earlier.attempt<d.attempt AND earlier.receipt_status IS NOT NULL
+           ORDER BY CASE earlier.receipt_status WHEN 'read' THEN 1 WHEN 'delivered' THEN 2
+             WHEN 'sent' THEN 3 ELSE 4 END LIMIT 1) AS "priorReceiptStatus"`;
   async function find(scope: InboxScope, messageId: string, attempt?: number) {
     const exact = attempt === undefined ? sql`` : sql`AND attempt=${attempt}`;
     const [row] = await rows<AttemptRow>(sql`SELECT ${projection} FROM ${table} d
@@ -145,12 +150,6 @@ export function bindAttempts(
     attempt(scope, messageId, attempt) {
       return find(scope, messageId, attempt);
     },
-    async hasDelivered(scope, messageId) {
-      const rowsFound = await rows(sql`SELECT 1 FROM ${table}
-        WHERE tenant_id=${scope.tenantId} AND conversation_id=${scope.conversationId}
-        AND message_id=${messageId} AND receipt_status IN ('delivered','read') LIMIT 1`);
-      return rowsFound.length > 0;
-    },
     async issues(tenantId, status, now, after, limit) {
       const filter =
         status === "unknown"
@@ -159,13 +158,15 @@ export function bindAttempts(
       const cursor = after
         ? sql`AND (conversation_id COLLATE "C",message_id COLLATE "C") > (${after.conversationId},${after.messageId})`
         : sql``;
-      const result = await rows<AttemptRow>(sql`SELECT ${projection} FROM ${table} d
+      // A cancelled successor never submitted. The original failure can become
+      // actionable again, so keep its ID as a candidate and recheck the latest row.
+      return rows<{ conversationId: string; messageId: string }>(sql`
+        SELECT conversation_id AS "conversationId", message_id AS "messageId" FROM ${table} d
         WHERE tenant_id=${tenantId} AND ${filter} ${cursor}
         AND NOT EXISTS (SELECT 1 FROM ${table} newer
           WHERE newer.tenant_id=d.tenant_id AND newer.conversation_id=d.conversation_id
-          AND newer.message_id=d.message_id AND newer.attempt>d.attempt)
+          AND newer.message_id=d.message_id AND newer.attempt>d.attempt AND newer.status<>'cancelled')
         ORDER BY conversation_id COLLATE "C",message_id COLLATE "C" LIMIT ${limit}`);
-      return result.map(toAttempt);
     },
     async resolve(tenantId, reference) {
       const [row] = await rows<{ conversationId: string; messageId: string; attempt: string }>(sql`

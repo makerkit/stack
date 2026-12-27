@@ -201,7 +201,7 @@ and `reschedule`.
 | Namespace      | Methods                                                                                                                     |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `resources`    | `create`, `get`, `list`, `update`, `archive`                                                                                |
-| `blocks`       | `list` on all clients and `create`, `cancel` on staff clients                                                               |
+| `blocks`       | `list` on all clients and `create`, `reschedule`, `cancel` on staff clients                                                 |
 | `schedules`    | `create`, `get`, `list`, `update`, `setOverrides`, `removeOverrides`, `delete`                                              |
 | `bookingTypes` | `create`, `get`, `list`, `update`, `archive`                                                                                |
 | `availability` | `list` (open slots for a new booking), `check` (one start time), `listForReschedule` (destinations for an existing booking) |

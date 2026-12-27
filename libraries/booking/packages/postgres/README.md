@@ -17,7 +17,7 @@ This README covers the database side: migrations, drivers, transactions, the
 adapter-level contract and privileges.
 
 The adapter runs on any `@makerkit/stack-kit` SQL executor, implements
-contract version 1, identifies itself as `postgres`, and requires schema version **2**.
+contract version 1, identifies itself as `postgres`, and requires schema version **3**.
 Construction is synchronous and performs no I/O. Run migrations during deployment,
 then check compatibility at application startup.
 
@@ -217,10 +217,10 @@ The CLI adds its own reasons:
 
 ### Search-path guard
 
-Every migration file pins `SET LOCAL search_path = pg_catalog, pg_temp` while
-its DDL runs. Created functions pin their own search path. Booking schema names
-and extension namespaces are resolved explicitly; an application's search path
-cannot redirect installation to attacker-controlled objects. Programmatic
+The migrator restricts the search path to the destination schema, `pg_catalog`
+and `pg_temp` while installing each migration. Use a dedicated schema owned by
+the migration role. Created functions pin their own search path to `pg_catalog, pg_temp`.
+Booking schema names and extension namespaces are resolved explicitly. Programmatic
 `migrate` owns its transaction, so the local setting ends with that transaction.
 The `renderSql` / drizzle-kit export saves and restores the caller's search
 path inside the application-owned transaction. Run the whole generated script on
@@ -612,8 +612,9 @@ The service passes `expectedVersion` on schedule deletion. A mismatch returns
 `admission.noticeThrough` inclusively and `originalStartsAt` exclusively after replay
 lookup. Missed cutoffs return `min_notice` and `booking_started` respectively.
 
-The `adapter.blocks` extension reads active overlaps and writes `block.create` or `block.cancel`.
-Command wire version 13 covers block writes and `admission.gapMinutes`. Resource
+The `adapter.blocks` extension reads active overlaps. Command wire version 13 covers
+`block.create`, `block.cancel` and `admission.gapMinutes`. Version 14 adds
+`block.reschedule`, whose `block` contains the ID and both new bounds. Resource
 locks and row versions serialize block and booking admissions. A stale snapshot at
 repeatable read aborts instead of admitting conflicting work. The gap is transient.
 Transactions and idempotency claims have the same scope as booking writes.

@@ -48,6 +48,10 @@ type ManagedDelivery = InboxScope & {
   reference: ProviderReference | null;
   error: ProviderError | null;
   receipt: ProviderReceipt | null;
+  /** Strongest earlier receipt across attempts, in order of read, delivered, sent, failed. */
+  priorReceiptStatus: ProviderReceipt["status"] | null;
+  /** State permits an explicit retry. Authorization and the revision are still checked on write. */
+  retryable: boolean;
   leaseExpiresAt: string | null;
 };
 type DeliveryClaim = InboxScope & {
@@ -98,7 +102,7 @@ interface Deliveries {
   }): Promise<DeliveryReportResult>;
 }
 /** Private lease credentials stay in storage. Only claim returns the token. */
-type StoredDeliveryAttempt = ManagedDelivery & {
+type StoredDeliveryAttempt = Omit<ManagedDelivery, "retryable"> & {
   token: string | null;
   jobKey: string | null;
   initialRevision: number;
@@ -111,8 +115,12 @@ interface DeliveryAttemptStore {
   now(): Promise<Date>;
   latest(scope: InboxScope, messageId: string): Promise<StoredDeliveryAttempt | null>;
   attempt(scope: InboxScope, messageId: string, attempt: number): Promise<StoredDeliveryAttempt | null>;
-  hasDelivered(scope: InboxScope, messageId: string): Promise<boolean>;
-  issues(tenantId: string, status: DeliveryIssue, now: Date, after: DeliveryPosition | null, limit: number): Promise<StoredDeliveryAttempt[]>;
+  /**
+   * Return candidate pairs of conversationId and messageId (both strings) in ascending
+   * order by those fields, strictly after the cursor. Include a failed attempt followed
+   * only by cancelled retries. The service rechecks the latest state after authorization.
+   */
+  issues(tenantId: string, status: DeliveryIssue, now: Date, after: DeliveryPosition | null, limit: number): Promise<DeliveryPosition[]>;
   resolve(tenantId: string, reference: ProviderReference): Promise<{
     conversationId: string;
     messageId: string;

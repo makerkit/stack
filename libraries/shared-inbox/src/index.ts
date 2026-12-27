@@ -1034,8 +1034,16 @@ export function createSharedInbox(options: SharedInboxOptions): SharedInboxServi
           if (!reportedDeliveryStatuses.includes(status)) throw invalidInput("status", "unknown");
 
           return run("command", async (tx): Promise<DeliveryReportResult> => {
-            await assertReadCommitted(tx.executor).catch(rethrowIsolation);
-            if (!(await mayAccess(tx, reporter, "deliver", "reportDelivery"))) throw notFound();
+            const locked = await lock(
+              tx,
+              conversationsClient.inTransaction(tx.executor),
+              reporter.conversationId,
+            );
+            if (
+              locked.status !== "locked" ||
+              !(await mayAccess(tx, reporter, "deliver", "reportDelivery"))
+            )
+              throw notFound();
             const current = await tx.delivery(scopeOf(reporter), messageId);
             if (!current) throw notFound();
             const revision = expectedRevision + 1;

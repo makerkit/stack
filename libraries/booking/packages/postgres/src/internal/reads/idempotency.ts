@@ -17,7 +17,10 @@ function decodeClaim(value: unknown): IdempotencyRecord {
       details: { reason: "idempotency_hash_version_unsupported", value: "idempotency" },
     });
   }
-  const blockClaim = row.scope === "blocks.create" || row.scope === "blocks.cancel";
+  const blockClaim =
+    row.scope === "blocks.create" ||
+    row.scope === "blocks.reschedule" ||
+    row.scope === "blocks.cancel";
   const target = blockClaim ? row.block_id : row.booking_id;
   const other = blockClaim ? row.booking_id : row.block_id;
   if (typeof target !== "string" || target.length === 0 || other != null) {

@@ -308,6 +308,15 @@ test("recordSent requires an attested standalone outbound message and never take
   ).rejects.toMatchObject({ code: "CONFLICT" });
   expect((await api.get(actor, input.messageId))?.status).toBe("sent");
   expect(harness.replies.filter((job) => job.messageId === input.messageId)).toEqual([]);
+  await api.receipt(worker, { reference, status: "failed" });
+  expect(await api.retry(actor, { messageId: input.messageId, expectedRevision: 1 })).toEqual({
+    status: "queued",
+  });
+  expect(await api.recordSent(actor, input)).toEqual({ status: "duplicate" });
+  await expect(
+    api.recordSent(actor, { ...input, reference: provider("wrong-import") }),
+  ).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(harness.replies.filter((job) => job.messageId === input.messageId)).toHaveLength(1);
 });
 
 test("legacy and managed rows can drain together without crossing the claim boundary", async () => {
@@ -681,4 +690,73 @@ test("an uncertain send needs a verified failure before a retry", async () => {
   await api.receipt(worker, { reference, status: "failed" });
   expect(await api.retry(actor, { messageId, expectedRevision: 2 })).toEqual({ status: "stale" });
   expect(await api.retry(actor, { messageId, expectedRevision: 3 })).toEqual({ status: "queued" });
+});
+
+test("late acceptance suspends a queued retry until a failure receipt and a fresh explicit retry", async () => {
+  const { actor, messageId, claim } = await sending("late-sent");
+  const api = inbox.deliveries;
+  const reference = provider("late-sent");
+  await api.settle(actor, claim, { status: "failed", reference });
+  await api.retry(actor, { messageId, expectedRevision: 2 });
+  const job = harness.replies.filter((r) => r.messageId === messageId).at(-1)!;
+  expect(await api.receipt(worker, { reference, status: "sent" })).toEqual({ status: "recorded" });
+  expect(await api.claim(actor, job)).toEqual({ status: "settled", outcome: "cancelled" });
+  const cancelled = await api.get(actor, messageId);
+  expect(cancelled).toMatchObject({ priorReceiptStatus: "sent", retryable: false });
+  expect(await api.retry(actor, { messageId, expectedRevision: cancelled!.revision })).toEqual({
+    status: "stale",
+  });
+  expect(await api.receipt(worker, { reference, status: "failed" })).toEqual({
+    status: "recorded",
+  });
+  expect(await api.retry(actor, { messageId, expectedRevision: cancelled!.revision })).toEqual({
+    status: "stale",
+  });
+  const reopened = (await api.list(worker, { status: "failed" })).items.find(
+    (r) => r.messageId === messageId,
+  );
+  expect(reopened).toMatchObject({ priorReceiptStatus: "failed", retryable: true });
+  expect(await api.retry(actor, { messageId, expectedRevision: reopened!.revision })).toEqual({
+    status: "queued",
+  });
+  expect(await api.claim(actor, job)).toEqual({ status: "stale" });
+  expect(await api.receipt(worker, { reference, status: "sent" })).toEqual({ status: "stale" });
+  expect(await api.claim(actor, { messageId })).toMatchObject({ status: "claimed" });
+});
+
+test("a failed receipt remains a retry permission after delayed acceptance", async () => {
+  const { actor, messageId, claim } = await sending("sent-after-retry");
+  const api = inbox.deliveries;
+  const reference = provider("sent-after-retry");
+  await api.settle(actor, claim, { status: "failed", reference });
+  await api.receipt(worker, { reference, status: "failed" });
+  await api.retry(actor, { messageId, expectedRevision: 3 });
+  await api.receipt(worker, { reference, status: "sent" });
+  expect(await api.claim(actor, { messageId })).toMatchObject({ status: "claimed" });
+});
+
+test("v2 settlement replay compares normalized provider text", async () => {
+  const { actor, claim, messageId } = await sending("old-error");
+  const outcome = { status: "failed", error: { code: "400", message: "  rejected  " } } as const;
+  const api = inbox.deliveries;
+  await api.settle(actor, claim, outcome);
+  await harness.executor.query(
+    "UPDATE shared_inbox.delivery_attempt SET error_message=$1 WHERE message_id=$2",
+    [outcome.error.message, messageId],
+  );
+  expect(await api.settle(actor, claim, outcome)).toEqual({ status: "duplicate" });
+});
+
+test("an older failure arriving after retry still outranks a delayed sent receipt", async () => {
+  const { actor, messageId, claim } = await sending("old-failed-first");
+  const api = inbox.deliveries;
+  const reference = provider("old-failed-first");
+  await api.settle(actor, claim, { status: "failed", reference });
+  await api.retry(actor, { messageId, expectedRevision: 2 });
+  const failure = { reference, status: "failed" } as const;
+  const result = await api.receipt(worker, failure);
+  await api.receipt(worker, { reference, status: "sent" });
+  expect(await api.claim(actor, { messageId })).toMatchObject({ status: "claimed" });
+  expect(result).toEqual({ status: "recorded" });
+  expect(await api.receipt(worker, failure)).toEqual({ status: "duplicate" });
 });

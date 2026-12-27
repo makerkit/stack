@@ -392,3 +392,94 @@ test("the adapter cannot widen cancellation into a tenant scan while waiting for
   await expect(db.store.cancel("a", {} as never, clock)).rejects.toMatchObject(invalid);
   expect((await client.get({ id }))?.status).toBe("pending");
 });
+
+test("a hidden recovery filter cannot turn into a bulk cancellation", async () => {
+  const { id } = await client.publish(publication);
+  const filter = Object.defineProperty({ subject: scope.subject }, "status", { value: "failed" });
+  expect((await client.list(filter)).items).toEqual([]);
+  await expect(client.cancel(filter)).rejects.toMatchObject(invalid);
+  expect((await client.get({ id }))?.status).toBe("pending");
+});
+
+test("reading a selector cannot erase the recipient from a cancellation or list", async () => {
+  const { id } = await client.publish(publication);
+  const selector = () => ({
+    get subject() {
+      Reflect.deleteProperty(this, "recipientId");
+      return scope.subject;
+    },
+    recipientId: "other",
+  });
+  await expect(client.list(selector())).rejects.toMatchObject(invalid);
+  await expect(client.cancel(selector())).rejects.toMatchObject(invalid);
+  expect((await client.get({ id }))?.status).toBe("pending");
+});
+
+test("direct store lists require valid selectors and snapshot them before waiting for a session", async () => {
+  await client.publish(publication);
+  for (const input of [{}, { status: "typo" }, { status: "failed", recipient: "other" }]) {
+    await expect(db.store.list("a", input as never, 10, null)).rejects.toMatchObject(invalid);
+  }
+  await db.executor.transaction(async (tx) => {
+    const filter = { status: "failed" as const };
+    const pending = db.store.inTransaction(tx).list("a", filter, 101, null);
+    Reflect.deleteProperty(filter, "status");
+    expect(await pending).toEqual([]);
+  });
+});
+
+test("an unreadable code on a definite rejection still frees capacity", async () => {
+  const { id } = await client.publish(publication);
+  const worker = limited();
+  await worker.deliverNext(async () => {
+    throw Object.defineProperty(new MessageRejectedError("404"), "providerCode", {
+      get() {
+        throw Error("private");
+      },
+    });
+  });
+  expect(await client.get({ id })).toMatchObject({
+    status: "failed",
+    lastErrorCode: "PROVIDER_REJECTED",
+  });
+  await client.publish({ ...publication, key: "next" });
+  expect((await worker.deliverNext(accepted)).status).toBe("done");
+});
+
+test.each(["PROVIDER_bad code", "PROVIDER_"] as const)(
+  "direct settlement preserves a definite refusal with malformed code %s",
+  async (errorCode) => {
+    const { id } = await client.publish(publication);
+    await db.store.claim("token", clock.now(), 120000);
+    await db.store.settle("token", { state: "failed", errorCode }, clock);
+    expect(await client.get({ id })).toMatchObject({
+      status: "failed",
+      lastErrorCode: "PROVIDER_REJECTED",
+    });
+    expect((await client.history({ id })).items.at(-1)?.reason).toBe("PROVIDER_REJECTED");
+  },
+);
+
+test("direct settlement cannot change an unknown submission into a retry while waiting on storage", async () => {
+  const { id } = await client.publish(publication);
+  await db.store.claim("token", clock.now(), 120000);
+  const uncertain = { state: "unknown", errorCode: "SEND_FAILED" } as const;
+  const pending = db.store.settle("token", uncertain, clock);
+  Object.assign(uncertain, { state: "pending", errorCode: "MESSAGE_NOT_SENT", delayMs: 0 });
+  await pending;
+  expect(await client.get({ id })).toMatchObject({
+    status: "unknown",
+    lastErrorCode: "SEND_FAILED",
+  });
+  expect((await db.messaging.deliverNext(accepted)).status).toBe("idle");
+});
+
+test("direct settlement keeps the accepted provider binding while awaiting storage", async () => {
+  const { id } = await client.publish(publication);
+  await db.store.claim("token", clock.now(), 120000);
+  const binding = { ...reference };
+  const pending = db.store.settle("token", { state: "sent", reference: binding }, clock);
+  binding.providerId = "different";
+  await pending;
+  expect((await client.get({ id }))?.reference).toEqual(reference);
+});

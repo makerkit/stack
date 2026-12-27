@@ -27,8 +27,14 @@ function classifyFailure(
   // A sender may reject with any value, including a proxy or a throwing getter.
   // Never let inspection leak a second error or grant permission to retry.
   try {
-    if (isMessageRejectedError(error, "MESSAGE_REJECTED"))
-      return { code: `PROVIDER_${safeProviderCode(error.providerCode)}` };
+    if (isMessageRejectedError(error, "MESSAGE_REJECTED")) {
+      try {
+        return { code: `PROVIDER_${safeProviderCode(error.providerCode)}` };
+      } catch {
+        // The refusal is confirmed even if its diagnostic is unreadable.
+        return { code: "PROVIDER_REJECTED" };
+      }
+    }
     if (isChannelUnavailableError(error, "CHANNEL_UNAVAILABLE")) return "unavailable";
     if (isPermanentFailure(error, "PERMANENT_FAILURE")) return "permanent";
     if (isMessageNotSentError(error, "MESSAGE_NOT_SENT")) return "not_sent";

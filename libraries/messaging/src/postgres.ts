@@ -1,5 +1,5 @@
 import { isStackError } from "@makerkit/stack-kit";
-import { parseCancellation } from "./validation.ts";
+import { copySettlement, parseCancellation, parseListFilter } from "./validation.ts";
 import { routingMigration } from "./routing-migration.ts";
 import { lifecycleMigration } from "./migration.ts";
 import { claim, decide, settle } from "./dispatch.ts";
@@ -288,15 +288,16 @@ function createStore(executor: SqlExecutor, schema: string, bound: boolean): Mes
         return cancel(tx, selection(input));
       });
     },
-    list(tenantId, filter, limit, after, clock) {
+    async list(tenantId, request, limit, after, clock) {
+      const filter = parseListFilter(request);
+      const older = after
+        ? sql`AND (send_at, id) < (${after.sendAt}::timestamptz, ${after.id})`
+        : sql``;
       return onSession(async () => {
         let issue = sql``;
         if (filter.status === "unknown") issue = sql`AND (status='unknown' OR ${expiredSend})`;
         if (filter.status === "failed")
           issue = sql`AND (status='failed' OR receipt_status='failed')`;
-        const older = after
-          ? sql`AND (send_at, id) < (${after.sendAt}::timestamptz, ${after.id})`
-          : sql``;
         return run<MessageSummary>(
           executor,
           sql`
@@ -327,8 +328,9 @@ function createStore(executor: SqlExecutor, schema: string, bound: boolean): Mes
       if (bound || typeof executor.transaction !== "function") throw rootRequired();
       return claim(executor, table, token, now, leaseMs, check);
     },
-    async settle(token, settlement, clock) {
+    async settle(token, input, clock) {
       if (bound) throw rootRequired();
+      const settlement = copySettlement(input);
       try {
         return await settle(executor, table, token, settlement, clock);
       } catch (error) {

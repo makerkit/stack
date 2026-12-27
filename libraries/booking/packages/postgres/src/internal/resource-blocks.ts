@@ -107,6 +107,9 @@ function prepareBlockCommand(input: BlockCommand): BlockCommand {
       ) {
         throw driverError();
       }
+    } else {
+      const { block } = command;
+      if ("resourceId" in block || "reason" in block || "cancelledAt" in block) throw driverError();
     }
     const { block } = command;
     block.startsAt = parseInstant(block.startsAt);

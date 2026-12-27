@@ -261,6 +261,9 @@ export function prepareBlockCommand(input: BlockCommand): BlockCommand {
         text(block.reason);
         requireCondition(block.reason.length <= 4000);
       }
+    } else {
+      const { block } = command;
+      requireCondition(!("resourceId" in block || "reason" in block || "cancelledAt" in block));
     }
     const { block } = command;
     text(block.id);

@@ -40,6 +40,10 @@ export type ManagedDelivery = InboxScope & {
   reference: ProviderReference | null;
   error: ProviderError | null;
   receipt: ProviderReceipt | null;
+  /** Strongest earlier receipt across attempts, in order of read, delivered, sent, failed. */
+  priorReceiptStatus: ProviderReceipt["status"] | null;
+  /** State permits an explicit retry. Authorization and the revision are still checked on write. */
+  retryable: boolean;
   leaseExpiresAt: string | null;
 };
 export type DeliveryClaim = InboxScope & {
@@ -95,7 +99,7 @@ export interface Deliveries {
 }
 
 /** Private lease credentials stay in storage. Only claim returns the token. */
-export type StoredDeliveryAttempt = ManagedDelivery & {
+export type StoredDeliveryAttempt = Omit<ManagedDelivery, "retryable"> & {
   token: string | null;
   jobKey: string | null;
   initialRevision: number;
@@ -113,14 +117,18 @@ export interface DeliveryAttemptStore {
     messageId: string,
     attempt: number,
   ): Promise<StoredDeliveryAttempt | null>;
-  hasDelivered(scope: InboxScope, messageId: string): Promise<boolean>;
+  /**
+   * Return candidate pairs of conversationId and messageId (both strings) in ascending
+   * order by those fields, strictly after the cursor. Include a failed attempt followed
+   * only by cancelled retries. The service rechecks the latest state after authorization.
+   */
   issues(
     tenantId: string,
     status: DeliveryIssue,
     now: Date,
     after: DeliveryPosition | null,
     limit: number,
-  ): Promise<StoredDeliveryAttempt[]>;
+  ): Promise<DeliveryPosition[]>;
   resolve(
     tenantId: string,
     reference: ProviderReference,
@@ -244,6 +252,7 @@ async function insertAttempt(
     reference: sent?.reference ?? null,
     error: null,
     receipt: null,
+    priorReceiptStatus: null,
   });
   if (jobKey) {
     await options.enqueueReply({
@@ -280,7 +289,7 @@ function sameOutcome(
     current.status === outcome.status &&
     matches(current.reference, reference) &&
     current.error?.code === outcome.error?.code &&
-    current.error?.message === outcome.error?.message
+    (current.error ? copyError(current.error).message : undefined) === outcome.error?.message
   );
 }
 
@@ -366,9 +375,19 @@ export function createDeliveries(context: Context): Deliveries {
     });
   }
 
+  function canRetry(current: StoredDeliveryAttempt) {
+    const prior = current.priorReceiptStatus;
+    if (prior !== null && prior !== "failed") return false;
+    return (
+      current.status === "failed" ||
+      current.receipt?.status === "failed" ||
+      (current.status === "cancelled" && prior === "failed")
+    );
+  }
+
   function publicAttempt(current: StoredDeliveryAttempt): ManagedDelivery {
     const { token: _token, jobKey: _jobKey, initialRevision: _initialRevision, ...view } = current;
-    return view;
+    return { ...view, retryable: canRetry(current) };
   }
 
   return {
@@ -399,13 +418,30 @@ export function createDeliveries(context: Context): Deliveries {
         const now = context.commandTime() ?? (await store.now());
         const items: ManagedDelivery[] = [];
         // Only authorized rows may become cursor anchors. Do not leak hidden ticket IDs.
+        const batchSize = 100;
         for (;;) {
-          const rows = await store.issues(tenantId, status, now, after, limit + 1);
+          const rows = await store.issues(tenantId, status, now, after, batchSize);
+          let deniedTicket: string | undefined;
           for (const row of rows) {
             const { conversationId, messageId } = row;
             after = { conversationId, messageId };
-            if (!(await context.mayAccess(tx, { actorId, conversationId }, "deliver", "list")))
+            if (conversationId === deniedTicket) continue;
+            if (!(await context.mayAccess(tx, { actorId, conversationId }, "deliver", "list"))) {
+              deniedTicket = conversationId;
               continue;
+            }
+            // A ticket can disappear while authorization is in progress, even if
+            // a new ticket with the same conversation ID is already visible.
+            const latest = await store.latest({ tenantId, conversationId }, messageId);
+            if (!latest) continue;
+            const current = publicAttempt(expire(latest, now));
+            const matches =
+              status === "unknown"
+                ? current.status === "unknown"
+                : current.status === "failed" ||
+                  current.receipt?.status === "failed" ||
+                  (current.status === "cancelled" && current.retryable);
+            if (!matches) continue;
             if (items.length === limit) {
               const last = items[limit - 1]!;
               return {
@@ -418,9 +454,9 @@ export function createDeliveries(context: Context): Deliveries {
                 }),
               };
             }
-            items.push(publicAttempt(expire(row, now)));
+            items.push(current);
           }
-          if (rows.length <= limit) return { items, nextCursor: null };
+          if (rows.length < batchSize) return { items, nextCursor: null };
         }
       });
     },
@@ -559,12 +595,7 @@ export function createDeliveries(context: Context): Deliveries {
         messageId,
         async (tx, store, current) => {
           if (current.initialRevision === expectedRevision + 1) return { status: "duplicate" };
-          const failed = current.status === "failed" || current.receipt?.status === "failed";
-          if (
-            current.revision !== expectedRevision ||
-            !failed ||
-            (await store.hasDelivered(current, messageId))
-          )
+          if (current.revision !== expectedRevision || !canRetry(current))
             return { status: "stale" };
           await insertAttempt(
             tx,
@@ -596,9 +627,6 @@ export function createDeliveries(context: Context): Deliveries {
         const latestAttempt = await store.latest(scope, target.messageId);
         if (!latestAttempt) return { status: "stale" };
         const earlier = latestAttempt.attempt !== target.attempt;
-        // Only proof of delivery can suppress a retry. Never transfer a reference to its successor.
-        if (earlier && receipt.status !== "read" && receipt.status !== "delivered")
-          return { status: "stale" };
         const current = earlier
           ? await store.attempt(scope, target.messageId, target.attempt)
           : latestAttempt;
@@ -616,12 +644,22 @@ export function createDeliveries(context: Context): Deliveries {
           revision: current.revision + 1,
           ...(confirmsSubmission ? { status: "sent", error: null, token: null } : {}),
         });
-        if (earlier && latestAttempt.status === "queued") {
-          await store.update({
-            ...latestAttempt,
-            revision: latestAttempt.revision + 1,
-            status: "cancelled",
-          });
+        if (earlier && !regresses) {
+          const cancel = latestAttempt.status === "queued" && receipt.status !== "failed";
+          // Fence decisions made before the old receipt changed. Never touch a live
+          // claim's revision or resurrect its job when an acceptance later fails.
+          if (
+            cancel ||
+            latestAttempt.status === "cancelled" ||
+            latestAttempt.status === "failed" ||
+            latestAttempt.receipt?.status === "failed"
+          ) {
+            await store.update({
+              ...latestAttempt,
+              revision: latestAttempt.revision + 1,
+              status: cancel ? "cancelled" : latestAttempt.status,
+            });
+          }
         }
         return { status: "recorded" };
       });
@@ -642,7 +680,8 @@ export function createDeliveries(context: Context): Deliveries {
           .message(actor, messageId)
           .catch(rethrowConversationsError);
         if (message?.visibility !== "shared") throw notFound();
-        const existing = await store.latest(scope, messageId);
+        // A replay identifies the original import even after managed retries.
+        const existing = await store.attempt(scope, messageId, 1);
         if (existing?.jobKey) throw deliveryConflict();
         if ((await store.hasCommand(scope, messageId)) || (await tx.delivery(scope, messageId)))
           throw notFound();
