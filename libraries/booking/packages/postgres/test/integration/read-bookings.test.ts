@@ -5,7 +5,7 @@ import type { SqlExecutor } from "@makerkit/stack-kit/sql";
 import { createBookingReads } from "../../src/internal/reads/bookings.ts";
 import { createEventReads } from "../../src/internal/reads/events.ts";
 import { createIdempotencyReads } from "../../src/internal/reads/idempotency.ts";
-import { migrationSource } from "../../src/internal/migration-source.ts";
+import { migrations } from "../../src/migrations.ts";
 import { renderMigration } from "../helpers/render-migration.ts";
 import { seedLegacyTimestamp } from "../helpers/legacy-timestamp.ts";
 
@@ -78,7 +78,9 @@ async function fixture(
   await withClient(await getWorkerDatabaseUrl(inject), async (client) => {
     await client.query("BEGIN");
     try {
-      await client.query(renderMigration(migrationSource, schema));
+      for (const migration of migrations.migrations) {
+        await client.query(renderMigration(migration.sql, schema));
+      }
       await seedTenant(client, "a");
       await seedTenant(client, "b");
       const calls: { sql: string; params: unknown[] }[] = [];
