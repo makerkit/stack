@@ -1,9 +1,10 @@
 // Always pack from this checkout. Never publish unrelated or stale files in dist/release.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { checkNpmConsumer, packRelease } from "./release-pack.mjs";
+import { findPublishedManifests, readJson } from "./workspace.mjs";
 
 // A legacy scoped mapping takes precedence over npm's default registry.
 const registry = [
@@ -18,17 +19,54 @@ export function releaseOptions(args, selection) {
     options: {
       stage: { type: "boolean" },
       publish: { type: "boolean" },
+      unpublished: { type: "boolean" },
       "dry-run": { type: "boolean" },
     },
   });
   if (positionals.length > 0 && selection?.trim())
     throw new Error("Choose package arguments or STACK_RELEASE, not both");
   selection = positionals.length > 0 ? positionals.join(" ") : selection;
+  if (values.unpublished && selection?.trim())
+    throw new Error("Choose --unpublished or an explicit selection, not both");
   if (values.stage && values.publish) throw new Error("Choose either --stage or --publish");
   const dryRun = values["dry-run"] || (!values.stage && !values.publish);
-  if (!dryRun && !selection?.trim())
-    throw new Error("Pass reviewed @makerkit/package arguments or set STACK_RELEASE");
-  return { stage: Boolean(values.stage), dryRun, selection };
+  if (!dryRun && !values.unpublished && !selection?.trim())
+    throw new Error(
+      "Pass --unpublished, reviewed @makerkit/package arguments, or set STACK_RELEASE",
+    );
+  return {
+    stage: Boolean(values.stage),
+    dryRun,
+    unpublished: Boolean(values.unpublished),
+    selection,
+  };
+}
+
+// Before versioning, changed packages still carry versions that npm already has.
+// Selecting by version would silently leave them out.
+export function checkVersioned(changesetFiles) {
+  const pending = changesetFiles.filter((file) => file.endsWith(".md") && file !== "README.md");
+  if (pending.length > 0)
+    throw new Error(
+      "Run pnpm exec changeset version first. Pending changesets: " + pending.join(", "),
+    );
+}
+
+async function publishedVersions(name) {
+  const response = await fetch("https://registry.npmjs.org/" + name.replace("/", "%2f"), {
+    headers: { accept: "application/vnd.npm.install-v1+json" },
+  });
+  if (response.status === 404) return [];
+  // Never mistake a registry failure for an unpublished package.
+  if (!response.ok) throw new Error("npm returned " + response.status + " for " + name);
+  return Object.keys((await response.json()).versions);
+}
+
+export async function findUnpublished(manifests, versionsOf = publishedVersions) {
+  const published = await Promise.all(manifests.map(({ name }) => versionsOf(name)));
+  return manifests
+    .filter(({ version }, index) => !published[index].includes(version))
+    .map(({ name, version }) => name + "@" + version);
 }
 
 function npm(args, capture = false) {
@@ -99,8 +137,24 @@ export function release(archives, { stage, dryRun }, run = npm) {
 if (import.meta.main) {
   const options = releaseOptions(process.argv.slice(2), process.env.STACK_RELEASE);
   await import("./package-policy.mjs");
-  const archives = packRelease("dist/release", options.selection);
-  console.log("Release order", archives.map(({ name, version }) => `${name}@${version}`).join(" "));
+  let { selection } = options;
+  let unpublished;
+  if (options.unpublished) {
+    checkVersioned(readdirSync(".changeset"));
+    unpublished = await findUnpublished(findPublishedManifests("libraries").map(readJson));
+    if (unpublished.length === 0) {
+      console.log("Every package version in this checkout is already on npm.");
+      process.exit();
+    }
+    selection = unpublished.join(" ");
+  }
+  const archives = packRelease("dist/release", selection);
+  // A fixed group expands to every member, including any that npm already has
+  // after a partly approved release.
+  const uploads = unpublished
+    ? archives.filter(({ name, version }) => unpublished.includes(name + "@" + version))
+    : archives;
+  console.log("Release order", uploads.map(({ name, version }) => `${name}@${version}`).join(" "));
   if (!options.dryRun) checkNpmConsumer(archives);
-  release(archives, options);
+  release(uploads, options);
 }

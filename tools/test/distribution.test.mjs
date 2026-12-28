@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { release, releaseOptions } from "../publish-release.mjs";
+import { checkVersioned, findUnpublished, release, releaseOptions } from "../publish-release.mjs";
 import { checkEntrypoints, checkPackedDependencies, releasePlan } from "../release-pack.mjs";
 import { releaseOrder } from "../release-order.mjs";
 import { findFiles, findPublishedManifests } from "../workspace.mjs";
@@ -100,14 +100,53 @@ void test("package arguments specify the exact release without an environment va
   assert.deepEqual(releaseOptions(["--publish", ...selection.split(" ")]), {
     stage: false,
     dryRun: false,
+    unpublished: false,
     selection,
   });
   assert.deepEqual(releaseOptions(["--stage", "--dry-run", ...selection.split(" ")]), {
     stage: true,
     dryRun: true,
+    unpublished: false,
     selection,
   });
   assert.throws(() => releaseOptions(["--publish", "@makerkit/core@1.0.0"], selection), /not both/);
+});
+
+void test("--unpublished replaces an explicit selection and never merges with one", () => {
+  assert.equal(releaseOptions(["--stage", "--unpublished"]).unpublished, true);
+  assert.throws(() => releaseOptions(["--stage", "--unpublished", "@makerkit/core"]), /not both/);
+  assert.throws(() => releaseOptions(["--stage", "--unpublished"], "@makerkit/core"), /not both/);
+});
+
+void test("--unpublished selects new packages and new versions only", async () => {
+  const registry = {
+    "@makerkit/current": ["1.0.0"],
+    "@makerkit/bumped": ["1.0.0"],
+    "@makerkit/placeholder": ["0.0.0-stage"],
+    "@makerkit/new": [],
+  };
+  const manifests = [
+    { name: "@makerkit/current", version: "1.0.0" },
+    { name: "@makerkit/bumped", version: "1.0.1" },
+    { name: "@makerkit/placeholder", version: "1.0.0" },
+    { name: "@makerkit/new", version: "1.0.0" },
+  ];
+  assert.deepEqual(await findUnpublished(manifests, async (name) => registry[name]), [
+    "@makerkit/bumped@1.0.1",
+    "@makerkit/placeholder@1.0.0",
+    "@makerkit/new@1.0.0",
+  ]);
+  await assert.rejects(
+    findUnpublished(manifests, async () => {
+      throw new Error("registry unavailable");
+    }),
+    /registry unavailable/,
+  );
+});
+
+void test("--unpublished refuses a checkout with unapplied changesets", () => {
+  checkVersioned(["README.md", "config.json"]);
+  assert.throws(() => checkVersioned(["README.md", "quiet-dogs.md"]), /quiet-dogs\.md/);
 });
 
 const first = { name: "@makerkit/core", version: "1.0.0", tarball: "LICENSE" };

@@ -45,7 +45,7 @@ node tools/publish-release.mjs --dry-run @makerkit/booking
 ```
 
 Check the printed release order before uploading. A preview without package
-arguments or `STACK_RELEASE` packs every public package. Live staging and publication require an explicit selection.
+arguments or `STACK_RELEASE` packs every public package. Live staging and publication require an explicit selection or `--unpublished`.
 Use `pnpm release:pack` to build just the selected archives in `dist/release`.
 
 Workspace manifests put `source` first in each library export. Keep the compiled
@@ -77,6 +77,17 @@ prefer staging and then approving the batch on npmjs.com (where available):
 ```sh
 pnpm release:stage @makerkit/stack-kit @makerkit/change-history @makerkit/public-intake
 ```
+
+To stage everything that changed, let the script build the selection:
+
+```sh
+pnpm release:stage --unpublished --dry-run
+pnpm release:stage --unpublished
+```
+
+`--unpublished` selects every public package whose manifest version is not on npm,
+including new packages. It reads the public registry, even in a dry run, and stops
+if changesets are still pending or a lookup fails.
 
 Staging does not require a 2FA challenge; approval does. Review the exact
 versions before approving. Unset `STACK_RELEASE` when passing package arguments.
