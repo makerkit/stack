@@ -35,6 +35,7 @@
   },
   "scripts": {
     "test:unit": "vp test run --config ../../../../tools/vitest.source.ts",
+    "test:unit:built": "vp test run",
     "typecheck": "tsc --noEmit --customConditions source"
   },
   "dependencies": {

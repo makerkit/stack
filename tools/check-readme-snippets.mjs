@@ -59,7 +59,7 @@ const compilerOptions = {
   module: "nodenext",
   moduleResolution: "nodenext",
   target: "es2023",
-  lib: ["es2023"],
+  lib: ["es2024"],
   skipLibCheck: true,
   noEmit: true,
 };

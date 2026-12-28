@@ -63,6 +63,7 @@
   },
   "scripts": {
     "test:unit": "vp test run --config ../../tools/vitest.source.ts --project unit",
+    "test:unit:built": "vp test run --project unit",
     "test:postgres": "vp test run --project postgres",
     "api-report": "node ../../tools/standalone-api-report.mjs",
     "typecheck": "tsc --noEmit --customConditions source"

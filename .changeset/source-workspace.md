@@ -37,4 +37,4 @@
 "@makerkit/workflows-testing": patch
 ---
 
-Support linked workspace packages as TypeScript source through the opt-in `source` condition. Registry packages keep their compiled entry points and Booking CLI.
+Use the `source` condition in TypeScript and your bundler to import linked Stack packages without building. Run `typecheck` and `test:unit` from your workspace runner. npm installs keep the compiled entry points and need no configuration changes.

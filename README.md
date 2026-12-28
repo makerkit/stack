@@ -160,7 +160,11 @@ When you link Stack packages into a monorepo, you can import them without buildi
 Keep their workspace dependencies linked too. In the consuming TypeScript project,
 use NodeNext or bundler resolution and enable the `source` condition. Source files
 inherit the host’s compiler options. Booking relies on `exactOptionalPropertyTypes`.
-This example lets a bundler emit JavaScript while TypeScript checks types.
+For a Node.js host using Booking Postgres, install `@types/node` and include
+`"node"` in `types` so TypeScript recognizes `Buffer`. This example lets a
+bundler emit JavaScript while TypeScript checks types.
+
+<!-- source-consumer-tsconfig -->
 
 ```json
 {
@@ -171,10 +175,16 @@ This example lets a bundler emit JavaScript while TypeScript checks types.
     "exactOptionalPropertyTypes": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "lib": ["ES2024", "DOM"]
+    "lib": ["ES2024", "DOM"],
+    "types": ["node"]
   }
 }
 ```
+
+For a browser-only project, omit the Node types and import browser-compatible
+entries. If you use Drizzle or PGlite, follow the driver's TypeScript setup.
+Stack uses `skipLibCheck` for third-party declarations. TypeScript still checks
+the linked source files with that option enabled.
 
 Add `source` to the bundler's existing resolution conditions. In Vite, include it
 in `resolve.conditions` for the client and `ssr.resolve.conditions` for the server.
@@ -200,7 +210,7 @@ packed packages in isolated consumer projects.
 | Command                   | What it checks                                                                                           |
 | ------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `pnpm check`              | Formatting, lint, types, package policy, CI coverage, and shared conventions.                            |
-| `pnpm test`               | Source unit tests and built Booking and Forms suites.                                                    |
+| `pnpm test`               | Unit tests against linked source and built packages.                                                     |
 | `pnpm check:snippets`     | TypeScript examples in library READMEs and Forms recipes.                                                |
 | `pnpm test:consumer`      | Packed Files, Imports, Bulk Operations, and Limits packages in fresh projects. Not part of `pnpm ready`. |
 | `pnpm api-report --check` | Public declarations against the checked-in API reports.                                                  |

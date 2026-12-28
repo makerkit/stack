@@ -31,7 +31,16 @@ pnpm exec makerkit-booking migrate --connection-string "$DATABASE_URL"
 `pg` is required only for the CLI's `migrate` command and for the `fromPg`
 executor; postgres.js and PGlite applications use their own driver.
 
-The `makerkit-booking` CLI runs on Node.js and has three commands:
+When you [link Stack as TypeScript source](../../../../README.md#using-typescript-source-in-a-workspace),
+install `@types/node` in the host and include `"node"` in its TypeScript `types`
+for the adapter’s use of `Buffer`. Run the linked CLI with the same condition
+so that Node can load its workspace dependencies without a build.
+
+```sh
+NODE_OPTIONS=--conditions=source pnpm exec makerkit-booking sql
+```
+
+The npm package installs the compiled CLI. Its three commands run on Node.js.
 
 | Command                                       | What it does                                                            | Options                                                                   |
 | --------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |

@@ -279,7 +279,7 @@ export function mapFields(
   for (const f of fields) {
     const b = bindings[id(f.id)];
     if (b !== undefined && (!object(b) || !("value" in b))) fail("INVALID_INPUT", "binding");
-    let raw = b?.value;
+    let raw: Value | undefined = b?.value;
     const op =
       b?.transform === undefined
         ? undefined

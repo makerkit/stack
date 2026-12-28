@@ -54,6 +54,7 @@
   },
   "scripts": {
     "test:unit": "vp test run --config ../../../../tools/vitest.source.ts --project unit",
+    "test:unit:built": "vp test run --project unit",
     "test:database": "vp test run --project postgres",
     "typecheck": "tsc --noEmit --customConditions source"
   },

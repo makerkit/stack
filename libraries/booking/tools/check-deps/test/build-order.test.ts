@@ -24,10 +24,14 @@ describe("build before cross-package type resolution (DEC013)", () => {
   });
 
   const workflow = yaml.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"));
-  it("tests source before building and the packaged CLI after building", () => {
+  it("runs source tests without a build and tests the packaged CLI after building", () => {
+    const source = workflow.jobs.source!.steps.map((step) => step.run);
+    expect(source).toContain("vp run -r test:unit");
+    expect(source).not.toContain("vp run -r build");
+
     const commands = workflow.jobs.unit!.steps.map((step) => step.run);
     const build = commands.indexOf("vp run -r build");
-    expect(commands.slice(0, build)).toContain("vp run -r test:unit");
+    expect(build).toBeGreaterThanOrEqual(0);
     expect(commands.slice(build + 1)).toContain("vp run -r test:unit:built");
   });
 
