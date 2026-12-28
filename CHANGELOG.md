@@ -1,6 +1,6 @@
 # MakerKit Stack changelog
 
-## Unreleased
+## 2026-12-28
 
 - **[TypeScript workspaces](README.md#using-typescript-source-in-a-workspace)** can import Stack libraries and their public subpaths without a build. Enable `source` in TypeScript and your bundler. Each library exposes `typecheck` and `test:unit` for the host runner. The Booking Postgres adapter now handles pagination without Node’s `Buffer` and accepts existing cursors. npm installs keep the compiled JavaScript, declarations and Booking CLI.
 - **[Messaging](libraries/messaging/README.md)** is a new library for contacting customers without app accounts. Schedule a reminder or replace a whole batch by version. Check consent before each attempt, set a deadline and limit how often a recipient hears from you. Use your own sender or the Twilio and Resend adapters. Only an explicit `ChannelUnavailableError` before acceptance permits fallback. Report a coded refusal with `MessageRejectedError`, list failed or unknown messages across subjects and resolve uncertain submissions without sending again.
