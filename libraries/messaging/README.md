@@ -19,7 +19,7 @@ conversation replies. Give each send a single owner.
 pnpm add @makerkit/messaging @makerkit/stack-kit pg
 ```
 
-Apply the independent migrations once at deployment. Use a root executor that
+Apply the independent migration once at deployment. Use a root executor that
 supports transactions for workers, scheduling, subject cancellation and provider reports. The default schema is `messaging`. To
 choose a different schema, pass the same `schema` to `migrate` and
 `postgresMessagingStore(executor, { schema })`.
@@ -49,25 +49,13 @@ export const messaging = createMessaging({
 [Stack Kit](../stack-kit/README.md#executors) supplies the SQL executors,
 migration runner, clock, cursor and retry helpers. It is the only runtime dependency.
 
-### Upgrading a preview installation
+A restricted worker role needs SELECT and INSERT on `message_event` alongside its
+message permissions.
 
-Stop scheduling, cancellation and delivery workers before applying all
-migrations. Wait for active writes and sends to finish. Deploy the new writers
-together and restart workers with the same eligibility and frequency settings. Apply migrations through version 4 before publishing coded rejections. Version 4 indexes recovery queries and permits provider codes on terminal failures. Migration 2 adds event
-history and a baseline `migrated` event for older rows. Migration 3 adds
-channel history and rolling frequency limits. It uses the latest recorded
-submission start for existing sends, or the legacy change time when no start
-is available. Versions 2 and 3 backfill rows under exclusive locks. Allow time
-for this on large installations. A restricted worker role needs SELECT and
-INSERT on `message_event` alongside its message permissions.
-
-Legacy `publish` calls may continue on separate single-channel keys. Avoid
-overlapping old and new schedulers. They use different locks and replay rules
-and can create duplicate reminders. Keep old workers stopped on rollback
-because they cannot enforce routing, deadlines or frequency limits. If implementing a custom `MessagingStore`, update the
-claim, decision, settlement and history contracts together. In particular,
-`"frequency"` claims must leave abandoned host eligibility checks alone.
-Admission must serialize per tenant and recipient before committing a send.
+If implementing a custom `MessagingStore`, keep the claim, decision, settlement
+and history contracts together. In particular, `"frequency"` claims must leave
+abandoned host eligibility checks alone. Admission must serialize per tenant and
+recipient before committing a send.
 
 ## Publish a one-off message
 
@@ -451,7 +439,7 @@ stores or query-only PostgreSQL executors raise `ROOT_STORE_REQUIRED`.
 ## Test a workflow
 
 Install `@electric-sql/pglite` as a dev dependency for the in-process test helper.
-It runs the real migrations. Use independent PostgreSQL sessions for concurrency tests.
+It runs the real migration. Use independent PostgreSQL sessions for concurrency tests.
 
 <!-- snippet:reset -->
 

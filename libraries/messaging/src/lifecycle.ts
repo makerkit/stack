@@ -69,7 +69,6 @@ export interface HistoryInput {
 }
 export interface MessageEvent {
   readonly type:
-    | "migrated"
     | "published"
     | "checking"
     | "sending"

@@ -15,6 +15,6 @@ export interface TestMessaging {
   readonly executor: TransactionalSqlExecutor;
   close(): Promise<void>;
 }
-/** In-memory PGlite with the production migrations. Use PostgreSQL for concurrency tests. */
+/** In-memory PGlite with the production migration. Use PostgreSQL for concurrency tests. */
 export declare function createTestMessaging(options?: TestMessagingOptions): Promise<TestMessaging>;
 ```

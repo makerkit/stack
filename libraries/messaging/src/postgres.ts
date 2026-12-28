@@ -1,7 +1,6 @@
 import { isStackError } from "@makerkit/stack-kit";
 import { copySettlement, parseCancellation, parseListFilter } from "./validation.ts";
-import { routingMigration } from "./routing-migration.ts";
-import { lifecycleMigration } from "./migration.ts";
+import { initialMigration } from "./migration.ts";
 import { claim, decide, settle } from "./dispatch.ts";
 import {
   run,
@@ -33,62 +32,7 @@ export const defaultSchema = "messaging";
 export const migrations = defineMigrations({
   namespace: "messaging",
   defaultSchema,
-  migrations: [
-    {
-      version: 1,
-      name: "0001_init",
-      sql: `
-CREATE TABLE __SCHEMA__.message (
-  tenant_id text NOT NULL,
-  id text NOT NULL,
-  recipient_id text NOT NULL,
-  event_key text NOT NULL,
-  subject text NOT NULL,
-  topic text NOT NULL,
-  channel text NOT NULL,
-  payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
-  requested_at timestamptz,
-  send_at timestamptz NOT NULL,
-  available_at timestamptz NOT NULL,
-  status text NOT NULL DEFAULT 'pending',
-  attempts integer NOT NULL DEFAULT 0,
-  last_error_code text,
-  lease text,
-  mailbox text,
-  provider_id text,
-  CONSTRAINT message_pkey PRIMARY KEY (tenant_id, id),
-  CONSTRAINT message_event_key UNIQUE (tenant_id, recipient_id, event_key),
-  CONSTRAINT message_reference_key UNIQUE (tenant_id, mailbox, provider_id),
-  CONSTRAINT message_lease_key UNIQUE (lease),
-  CONSTRAINT message_status_check CHECK (status IN ('pending','sending','sent','failed','unknown','cancelled')),
-  CONSTRAINT message_schedule_check CHECK (requested_at IS NULL OR requested_at = send_at),
-  CONSTRAINT message_attempt_check CHECK (attempts >= 0 AND (attempts > 0 OR status IN ('pending','cancelled'))),
-  CONSTRAINT message_lease_check CHECK ((status = 'sending') = (lease IS NOT NULL)),
-  CONSTRAINT message_reference_check CHECK (
-    (status = 'sent') = (mailbox IS NOT NULL) AND
-    (status = 'sent') = (provider_id IS NOT NULL)
-  ),
-  CONSTRAINT message_error_check CHECK (last_error_code ~ '^[A-Z][A-Z0-9_]{0,63}$')
-);
-CREATE INDEX message_history ON __SCHEMA__.message (tenant_id, subject, send_at DESC, id DESC);
-CREATE INDEX message_ready ON __SCHEMA__.message (available_at, tenant_id, id)
-  WHERE status IN ('pending','sending');
-`,
-    },
-    lifecycleMigration,
-    routingMigration,
-    {
-      version: 4,
-      name: "0004_delivery_recovery",
-      sql: `
-ALTER TABLE __SCHEMA__.message DROP CONSTRAINT message_error_check,
-  ADD CONSTRAINT message_error_check CHECK (last_error_code COLLATE "C" ~ '^[A-Z][A-Z0-9_]{0,63}$'
-    OR (status='failed' AND last_error_code COLLATE "C" ~ '^PROVIDER_[A-Za-z0-9][A-Za-z0-9_.-]{0,54}$'));
-CREATE INDEX message_issues ON __SCHEMA__.message (tenant_id, send_at DESC, id DESC)
-  WHERE status IN ('failed','unknown','sending') OR receipt_status='failed';
-`,
-    },
-  ],
+  migrations: [initialMigration],
 });
 
 export interface PostgresMessagingStoreOptions {

@@ -11,7 +11,6 @@
 
 ### Upgrade notes
 
-- For [Messaging](libraries/messaging/README.md#upgrading-a-preview-installation), drain scheduling, cancellation and delivery workers before applying migrations through version 4. Deploy the new writers together.
 - [Upgrade Booking](libraries/booking/README.md#upgrade-booking) packages together. Resource blocks require migrations through version 3 and server access to `resource_blocks`. The calendar features need no additional migration. Custom adapters must support `multiResourceList` before using `bookings.list({ resourceIds })`.
 - For Shared Inbox, drain older delivery writers including webhook consumers and retry handlers, apply migrations through version 3, key managed jobs by tenant and job key, then enable `managedDeliveries`. Drain legacy jobs on their original path.
 

@@ -74,7 +74,7 @@ interface HistoryInput {
   readonly cursor?: string | null;
 }
 interface MessageEvent {
-  readonly type: "migrated" | "published" | "checking" | "sending" | "sent" | "fallback" | "retry" | "failed" | "unknown" | "skipped" | "deferred" | "expired" | "cancelled" | "replaced" | "receipt" | "reconciled";
+  readonly type: "published" | "checking" | "sending" | "sent" | "fallback" | "retry" | "failed" | "unknown" | "skipped" | "deferred" | "expired" | "cancelled" | "replaced" | "receipt" | "reconciled";
   readonly at: string;
   readonly status: MessageStatus;
   readonly attempts: number;

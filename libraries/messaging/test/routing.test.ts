@@ -120,6 +120,12 @@ test("fallback rechecks consent on each channel, including in a versioned batch"
   });
 });
 
+test("an update that changes no delivery state adds no history", async () => {
+  const { id } = await client.publish(publication);
+  await db.executor.query("UPDATE messaging.message SET payload = '{}'::jsonb WHERE id = $1", [id]);
+  expect((await client.history({ id })).items.map((e) => e.type)).toEqual(["published"]);
+});
+
 test("the last unavailable channel is terminal and each advance is recorded", async () => {
   const { id } = await client.publish(publication);
   for (const status of ["fallback", "fallback", "failed"])
