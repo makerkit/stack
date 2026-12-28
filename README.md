@@ -10,7 +10,7 @@ Install each library independently. Your application owns the UI, authentication
 permissions, and business rules. The libraries that persist data use your PostgreSQL
 database and can commit their changes in the same transaction as your code.
 
-[Documentation](https://makerkit.dev/docs/stack) · [Choose a library](#choose-a-library) · [Try an example](#try-an-example) · [Workflows](#how-the-libraries-compose) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Documentation](https://makerkit.dev/docs/stack) · [Choose a library](#choose-a-library) · [Try an example](#try-an-example) · [Workflows](libraries/workflows/README.md) · [Recipes](#how-the-libraries-compose) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
 ## Install Stack
 
@@ -66,6 +66,7 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 | [Entitlements](libraries/entitlements/README.md)       | Decide which features and allowances a tenant gets from its plan and overrides.                       |
 | [Limits](libraries/limits/README.md)                   | Enforce an allowance, reserve capacity before work starts, and settle or release it afterward.        |
 | [Usage Metering](libraries/usage-metering/README.md)   | Record usage once per event key, apply corrections, and read totals by UTC day.                       |
+| [Workflows](libraries/workflows/README.md)             | Publish a customer automation, route events, wait for decisions and inspect the original run.         |
 | [Approvals](libraries/approvals/README.md)             | Assign reviewers and keep a decision history for a specific version of a record.                      |
 | [Change History](libraries/change-history/README.md)   | Record each change to a record once, refuse stale edits, confirm actions once and erase text.         |
 | [Conversations](libraries/conversations/README.md)     | Attach ordered discussion threads to records and control who can see each message.                    |
@@ -79,15 +80,17 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 migrations, error types, clocks, cursors, and test helpers.
 [Workers Outbox](https://github.com/makerkit/workers-outbox) lives in a separate repository.
 
+The [Workflows quickstart](libraries/workflows/README.md#route-your-first-lead) runs in memory with the workspace packages. Workflows is unreleased. Choose [PostgreSQL](libraries/workflows/packages/postgres/README.md) for durable state and optionally [Cloudflare Workflows](libraries/workflows/packages/cloudflare/README.md) for execution.
+
 ## How the libraries compose
 
-| Workflow                                                                         | How the pieces fit                                                                                                                                                                                                                               |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [Meter AI credits](libraries/usage-metering/examples/README.md)                  | Read the plan allowance with [Entitlements](libraries/entitlements/README.md#enforcing-a-usage-allowance). Reserve the maximum cost with Limits. Then settle the reservation and record the actual usage with Usage Metering in one transaction. |
-| [Review a customer reply](libraries/shared-inbox/README.md)                      | Shared Inbox uses Conversations for message history. Add `bindReplyApprovals` to send a specific draft through an Approvals workflow.                                                                                                            |
-| [Import an uploaded CSV](libraries/files/demos/README.md)                        | Verify the upload with Files, then stream it into an Imports run and keep the receipt for each row.                                                                                                                                              |
-| [Move an appointment](libraries/messaging/docs/recipes/appointment-reminders.md) | Reschedule with Booking and replace the pending reminder with Messaging in the same PostgreSQL transaction.                                                                                                                                      |
-| [Deliver booking events](libraries/booking/packages/webhooks/README.md)          | Booking writes events to its outbox. Booking Webhooks delivers them with signatures and retries.                                                                                                                                                 |
+| Workflow                                                                | How the pieces fit                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Route a lead](libraries/workflows/docs/recipes.md#qualify-an-enquiry)  | Forms accepts the enquiry and Workflows records a run in the same transaction. A worker applies the published rules, requests an Approval when needed and posts an inbox notification.                                                           |
+| [Meter AI credits](libraries/usage-metering/examples/README.md)         | Read the plan allowance with [Entitlements](libraries/entitlements/README.md#enforcing-a-usage-allowance). Reserve the maximum cost with Limits. Then settle the reservation and record the actual usage with Usage Metering in one transaction. |
+| [Review a customer reply](libraries/shared-inbox/README.md)             | Shared Inbox uses Conversations for message history. Add `bindReplyApprovals` to send a specific draft through an Approvals workflow.                                                                                                            |
+| [Import an uploaded CSV](libraries/files/demos/README.md)               | Verify the upload with Files, then stream it into an Imports run and keep the receipt for each row.                                                                                                                                              |
+| [Deliver booking events](libraries/booking/packages/webhooks/README.md) | Booking writes events to its outbox. Booking Webhooks delivers them with signatures and retries.                                                                                                                                                 |
 
 ## Conventions
 
@@ -129,6 +132,7 @@ server for tests that need concurrent connections.
 | --------------- | ------------------------------------ | -------------------------------------------------------------------- |
 | Stack Kit       | `@makerkit/stack-kit/testing`        | `createTestDatabase`, `fakeClock`                                    |
 | Booking         | `@makerkit/booking-postgres/testing` | `createTestBooking`, `memoryAdapter` from `@makerkit/booking/memory` |
+| Workflows       | `@makerkit/workflows-testing`        | `testWorkflow` for simulation and `createTestWorkflows` for PGlite   |
 | Forms           | `@makerkit/forms-testing`            | `createTestForms`                                                    |
 | Files           | `@makerkit/files/testing`            | `createTestFiles`, `memoryStorage`                                   |
 | Imports         | `@makerkit/imports/testing`          | `createTestImports`                                                  |

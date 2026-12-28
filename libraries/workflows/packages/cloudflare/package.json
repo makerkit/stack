@@ -1,0 +1,48 @@
+{
+  "name": "@makerkit/workflows-cloudflare",
+  "version": "1.0.0",
+  "description": "Cloudflare Workflows provider and interpreter for MakerKit Workflows",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/workflows/packages/cloudflare#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/workflows/packages/cloudflare"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {},
+  "dependencies": {
+    "@makerkit/workflows": "workspace:^",
+    "@makerkit/workflows-core": "workspace:^"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:"
+  },
+  "peerDependencies": {
+    "@cloudflare/workers-types": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}
