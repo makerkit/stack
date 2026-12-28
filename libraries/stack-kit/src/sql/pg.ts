@@ -141,13 +141,27 @@ function poolExecutor(pool: PgPool): TransactionalSqlExecutor {
   };
 }
 
+// Wrapping one physical client twice must not let another root see an open
+// transaction. Keep the queue separate from queues for work inside a transaction.
+const pgQueues = Symbol.for("@makerkit/stack-kit/sql/pg-root-queues");
+const shared = globalThis as typeof globalThis & {
+  [pgQueues]?: WeakMap<PgSession, Promise<unknown>>;
+};
+const queues = (shared[pgQueues] ??= new WeakMap<PgSession, Promise<unknown>>());
+
 function sessionExecutor(session: PgSession): TransactionalSqlExecutor {
   // One session runs one transaction at a time: queue root work behind an open
   // transaction so it never runs inside it.
-  let queue: Promise<unknown> = Promise.resolve();
   function exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const queue = queues.get(session) ?? Promise.resolve();
     const run = queue.then(task, task);
-    queue = run.catch(() => undefined);
+    queues.set(
+      session,
+      run.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
     return run;
   }
 

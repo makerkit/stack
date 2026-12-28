@@ -72,6 +72,7 @@ describe("US008 public Drizzle factory", () => {
       roundRobin: true,
       historicalRoundRobin: true,
       bookingTransfers: true,
+      multiResourceList: true,
       capacity: true,
       holds: true,
       approvals: true,
@@ -189,7 +190,7 @@ describe("US008 public Drizzle factory", () => {
       drizzleAdapter(getter, { schema: "Mixed_Booking" }).checkSchema(),
     ).rejects.toMatchObject({
       code: "SCHEMA_OUTDATED",
-      details: { requiredVersion: 1, actualVersion: 0, value: "Mixed_Booking" },
+      details: { requiredVersion: 3, actualVersion: 0, value: "Mixed_Booking" },
     });
     expect(getter).toHaveBeenCalledTimes(1);
     expect(database.execute).toHaveBeenCalledTimes(2);

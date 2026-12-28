@@ -14,6 +14,8 @@ const scenario = fc.record({
   slotIntervalMinutes: fc.constantFrom(15, 20, 30),
   bufferBeforeMinutes: fc.integer({ min: 0, max: 30 }),
   bufferAfterMinutes: fc.integer({ min: 0, max: 30 }),
+  gapMinutes: fc.integer({ min: 0, max: 45 }),
+  closedInterval: fc.boolean(),
   minNoticeMinutes: fc.constantFrom(0, 500_000),
   closed: fc.boolean(),
   occupied: fc.boolean(),
@@ -63,6 +65,14 @@ async function fixture(input: Scenario) {
     to: input.date,
     timeZone: input.timeZone,
   });
+  if (input.closedInterval) {
+    const start = Date.parse(range.from) + 2 * 3600_000;
+    await client.staff().blocks.create({
+      resourceId: "host",
+      startsAt: new Date(start),
+      endsAt: new Date(start + 3600_000),
+    });
+  }
   let occupiedStartsAt: string | undefined;
   if (input.occupied) {
     const { slots } = await client.availability.list({ bookingTypeId: "visit", range });
@@ -83,6 +93,7 @@ async function fixture(input: Scenario) {
 function perCallPolicy(input: Scenario): SchedulingPolicy {
   return {
     durationMinutes: input.durationMinutes + 5,
+    gapMinutes: input.gapMinutes,
     schedule: {
       timeZone: input.timeZone,
       rules: [],
@@ -99,7 +110,9 @@ async function assertCandidate(
   // Each candidate starts from the same configuration, allocations and clock. A successful
   // create must never remove availability from the next candidate's initial state.
   const { client, range } = await fixture(input);
-  const scope: ReturnType<typeof client.staff> = options ? client.staff() : client;
+  const scope: Pick<ReturnType<typeof client.staff>, "availability" | "bookings"> = options
+    ? client.staff()
+    : client;
   const { slots } = await scope.availability.list({ bookingTypeId: "visit", range }, options);
   const listed = slots.some((slot) => slot.startsAt === startsAt);
   const { slots: narrowSlots } = await scope.availability.list(
@@ -138,7 +151,9 @@ describe("US021 service S1/I7 (ADR-0005/0006/0012/0013)", () => {
         fc.asyncProperty(scenario, async (input) => {
           const { client, range, occupiedStartsAt } = await fixture(input);
           const options = source === "stored" ? undefined : { policy: perCallPolicy(input) };
-          const scope: ReturnType<typeof client.staff> = options ? client.staff() : client;
+          const scope: Pick<ReturnType<typeof client.staff>, "availability" | "bookings"> = options
+            ? client.staff()
+            : client;
           const { slots } = await scope.availability.list(
             { bookingTypeId: "visit", range },
             options,

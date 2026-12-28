@@ -52,6 +52,9 @@ const defaultSchema = createBookingSchema();
 /** Read-only resource storage metadata in the default booking schema. */
 export const resources = defaultSchema.resources;
 
+/** Resource closures include private staff reasons. Authorize staff before selecting them. */
+export const resourceBlocks = defaultSchema.resourceBlocks;
+
 /** Read-only schedule storage metadata in the default booking schema. */
 export const schedules = defaultSchema.schedules;
 

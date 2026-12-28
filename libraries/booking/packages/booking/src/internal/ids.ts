@@ -2,7 +2,7 @@ import { assertIdentifier } from "./validation.ts";
 import { BookingError } from "@makerkit/booking-core";
 
 /** Entity prefixes specified by PRD 11 DEC005; child storage IDs are adapter-owned. */
-export type IdPrefix = "res" | "sch" | "btyp" | "bk" | "evt";
+export type IdPrefix = "res" | "sch" | "btyp" | "bk" | "evt" | "blk";
 
 /** Fills UUID random bytes; injectable internally for deterministic tests. */
 export type RandomBytes = (bytes: Uint8Array<ArrayBuffer>) => void;

@@ -11,7 +11,7 @@ import {
   validateMinutes,
 } from "../../internal/validation.ts";
 import { assertCommandSucceeded } from "../../internal/command-result.ts";
-import { validateOperationOptions } from "../../internal/operation-options.ts";
+import { configurationGuard, validateOperationOptions } from "../../internal/operation-options.ts";
 import { BookingError } from "@makerkit/booking-core";
 import { createOperationContext } from "../../internal/context.ts";
 import { validateMetadata } from "../../internal/metadata.ts";
@@ -34,7 +34,7 @@ import type {
 } from "../../namespaces/booking-types.ts";
 import type { OperationOptions } from "../../options.ts";
 
-function normalizePatch(input: UpdateBookingTypeInput): Partial<BookingType> {
+export function normalizePatch(input: Omit<UpdateBookingTypeInput, "id">): Partial<BookingType> {
   const patch: Partial<BookingType> = {
     ...normalizeAssignmentStrategy(input.assignmentStrategy),
     ...normalizeApprovalPolicy(input.requiresConfirmation),
@@ -158,10 +158,12 @@ export function createBookingTypeUpdate<Tx>(
       assertIdentifier(input.id, ["id"]);
       const patch = normalizePatch(input);
       if (patch.requiresConfirmation !== undefined) assertApprovalsSupported(context);
+      const checkVersion = configurationGuard(options);
       options = validateOperationOptions(context, options);
 
       const operation = createOperationContext(context, tenantId);
       const current = await load(input.id, options);
+      checkVersion(current);
       if (patch.assignments !== undefined) {
         await validateAssignments(
           context,
@@ -177,10 +179,12 @@ export function createBookingTypeUpdate<Tx>(
     archive: async (input, options) => {
       input = snapshotInput(input);
       assertIdentifier(input.id, ["id"]);
+      const checkVersion = configurationGuard(options);
       options = validateOperationOptions(context, options);
 
       const operation = createOperationContext(context, tenantId);
       const current = await load(input.id, options);
+      checkVersion(current);
       if (current.archivedAt !== null) {
         return current;
       }

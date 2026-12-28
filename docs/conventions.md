@@ -61,7 +61,7 @@ reuse them rather than copying them.
 - **The consumer chooses the PostgreSQL schema.**
   - Every Postgres adapter and migration function accepts `schema?: string`.
   - The default is the library's short name: `booking`, `forms`, `files`, `imports`,
-    `bulk_operations`, `limits`, `notifications`, `entitlements`, `integrations`,
+    `bulk_operations`, `limits`, `notifications`, `messaging`, `entitlements`, `integrations`,
     `usage_metering`, `data_exports`, `approvals`, `conversations`, `shared_inbox`.
 - Schema names must match `^[A-Za-z_][A-Za-z0-9_]{0,62}$`. Case is preserved, identifiers
   are always double-quoted, and `public`, `information_schema` and `pg_*` are rejected.

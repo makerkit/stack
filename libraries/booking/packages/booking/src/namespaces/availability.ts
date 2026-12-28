@@ -13,11 +13,32 @@ import {
 } from "../services/availability/list.ts";
 import { createAvailabilityCheck } from "../services/availability/check.ts";
 import type {
+  ExternalBusyOptions,
   OperationOptions,
   SchedulingPolicy,
   PlacementOptions,
   StartedBookingOptions,
 } from "../options.ts";
+
+import type { UpdateBookingTypeInput } from "./booking-types.ts";
+
+/** Unsaved list-only changes. Use policy.schedule or policy.schedules for draft hours. */
+export type AvailabilityDraft = Pick<
+  UpdateBookingTypeInput,
+  | "durationMinutes"
+  | "slotIntervalMinutes"
+  | "bufferBeforeMinutes"
+  | "bufferAfterMinutes"
+  | "minNoticeMinutes"
+  | "bookingWindow"
+  | "bookingLimits"
+  | "requiresConfirmation"
+>;
+
+export interface AvailabilitySlot extends Slot {
+  /** Largest party that can fit on this start before reserving, when requested. */
+  remainingSeats?: number;
+}
 
 /** Half-open instant range `[from, to)`. */
 export interface InstantRangeInput {
@@ -34,6 +55,7 @@ export interface LocalDateRangeInput {
 
 /** Availability query using exactly one instant range or local date range. */
 export type ListAvailabilityInput = {
+  includeRemainingSeats?: boolean;
   bookingTypeId: string;
   /** Asserts membership. Collective requires all resources. Round-robin restricts selection to this resource. */
   resourceId?: string;
@@ -44,6 +66,7 @@ export type ListAvailabilityInput = {
 
 /** Destination search scoped to the stored booking and exactly one range of starts. */
 export type ListRescheduleAvailabilityInput = {
+  includeRemainingSeats?: boolean;
   bookingId: string;
   /** Shows destinations on a different collective booking type for the same booking. */
   destinationBookingTypeId?: string;
@@ -70,9 +93,10 @@ export interface AvailabilityNamespace<in out Tx, Staff extends boolean = false>
   list(
     input: ListAvailabilityInput,
     options?: Staff extends true
-      ? OperationOptions<Tx> & { policy?: SchedulingPolicy }
+      ? OperationOptions<Tx> &
+          ExternalBusyOptions & { policy?: SchedulingPolicy; draft?: AvailabilityDraft }
       : OperationOptions<Tx>,
-  ): Promise<{ slots: Slot[] }>;
+  ): Promise<{ slots: AvailabilitySlot[] }>;
   /** Lists moves for a confirmed booking. Preserves seats and defaults to the booked duration, type and resources. Started bookings require client.staff() and allowStarted.
    * Excludes its own occupancy and quota usage. Pass bookingVersion as expectedVersion to reschedule.
    * Reads do not invoke mutation hooks. A subsequent write rechecks policy, version and availability.
@@ -80,9 +104,11 @@ export interface AvailabilityNamespace<in out Tx, Staff extends boolean = false>
   listForReschedule(
     input: ListRescheduleAvailabilityInput,
     options?: Staff extends true
-      ? OperationOptions<Tx> & StartedBookingOptions & { policy?: SchedulingPolicy }
+      ? OperationOptions<Tx> &
+          ExternalBusyOptions &
+          StartedBookingOptions & { policy?: SchedulingPolicy }
       : OperationOptions<Tx>,
-  ): Promise<{ bookingVersion: number; slots: Slot[] }>;
+  ): Promise<{ bookingVersion: number; slots: AvailabilitySlot[] }>;
   /** Checks a start against the same rules and stored conflicts as listing, without reserving it.
    * Expected unavailability returns its rejection code; acceptance returns a null reason.
    * An explicit duration must match the effective duration. Manual placement checks a specific start without listing slots.

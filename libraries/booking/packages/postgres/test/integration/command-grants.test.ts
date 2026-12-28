@@ -103,7 +103,11 @@ describe("command execution privileges", () => {
         [schema],
       );
       expect(result.rows).toEqual([
-        { prosecdef: false, proconfig: ["search_path=pg_catalog, pg_temp"], public_execute: false },
+        {
+          prosecdef: false,
+          proconfig: ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
+          public_execute: false,
+        },
       ]);
     });
   });

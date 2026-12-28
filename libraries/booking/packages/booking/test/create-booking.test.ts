@@ -29,10 +29,11 @@ const schema: StandardSchemaV1<MetaInput, MetaOutput> = {
 };
 
 describe("US008 tenant-scoped client and metadata inference", () => {
-  it("defaults to the default tenant and exposes all six empty namespaces", () => {
+  it("defaults to the default tenant and exposes all tenant namespaces", () => {
     const client = createBooking({ adapter: fake }).forTenant("default");
     expect(client.tenantId).toBe("default");
     for (const namespace of [
+      client.blocks,
       client.resources,
       client.schedules,
       client.bookingTypes,

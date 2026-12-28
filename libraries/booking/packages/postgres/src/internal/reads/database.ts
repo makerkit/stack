@@ -4,8 +4,15 @@ type Json = unknown;
 type Identity = { tenant_id: string; id: string };
 type Timestamps = { created_at: Timestamp; updated_at: Timestamp };
 
-/** Private SQL schema, matching migration 0001; catalogs and migration ledger are separate. */
+/** Private SQL schema, matching shipped migrations; catalogs and migration ledger are separate. */
 export interface Database {
+  resource_blocks: Identity & {
+    resource_id: string;
+    starts_at: Timestamp;
+    ends_at: Timestamp;
+    cancelled_at: Timestamp;
+    reason: string | null;
+  };
   resources: Identity &
     Timestamps & {
       version: number;
@@ -105,6 +112,7 @@ export interface Database {
     request_hash: string;
     hash_version: number;
     booking_id: string | null;
+    block_id: string | null;
     created_at: Timestamp;
     expires_at: Timestamp;
   };

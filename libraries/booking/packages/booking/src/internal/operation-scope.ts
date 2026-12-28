@@ -34,6 +34,14 @@ export function bindOperationScope<Tx, S extends MetadataSchemas>(
     boundOptions: scope,
     adapter: {
       ...adapter,
+      ...(adapter.blocks === undefined
+        ? {}
+        : {
+            blocks: {
+              read: (input, options) => adapter.blocks!.read(input, optionsFor(options)),
+              write: (command, options) => adapter.blocks!.write(command, optionsFor(options)),
+            },
+          }),
       execute: (command, options) => adapter.execute(command, optionsFor(options)),
       read: {
         resources: {

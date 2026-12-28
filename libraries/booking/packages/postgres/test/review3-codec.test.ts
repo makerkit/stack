@@ -94,7 +94,7 @@ describe("DEC013 codec and decoder invariants", () => {
   });
   it("AB4: every resource lock hashes an unambiguous JSON tuple", () => {
     const hashes = readCommandCandidate().match(/hashtextextended\([^\n]+/g);
-    expect(hashes).toHaveLength(2);
+    expect(hashes).toHaveLength(3);
     for (const hash of hashes ?? []) expect(hash).toContain("jsonb_build_array(tenant,");
   });
   it("WP1: projects and orders history by sequence", async () => {

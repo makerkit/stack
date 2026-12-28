@@ -1,9 +1,14 @@
 import { applySchedulingPolicy, readSchedulingOptions } from "../../internal/scheduling-policy.ts";
 import { filterSlotsByBookingLimits } from "../../internal/booking-limits.ts";
 import { approvalWindowClosed, assertApprovalsSupported } from "../../internal/approvals.ts";
-import { capacityBlockedRanges, MAX_BUSY_RANGES_PER_RESOURCE } from "../../internal/capacity.ts";
+import {
+  projectSeats,
+  capacityBlockedRanges,
+  MAX_BUSY_RANGES_PER_RESOURCE,
+} from "../../internal/capacity.ts";
 import { generateSlots, parseInstant, parseInterval, toEpochMs } from "@makerkit/booking-core";
-import type { Slot } from "@makerkit/booking-core";
+import type { AvailabilityDraft, AvailabilitySlot as Slot } from "../../namespaces/availability.ts";
+import { normalizePatch } from "../booking-types/update.ts";
 import { createOperationContext } from "../../internal/context.ts";
 import type { OperationContext, ServiceContext } from "../../internal/context.ts";
 import { validateOperationOptions } from "../../internal/operation-options.ts";
@@ -12,6 +17,7 @@ import type { OperationOptions } from "../../options.ts";
 import type { SlotContext } from "../../internal/slot-context.ts";
 import { readSlotBlockedRanges, resolveSlotContext } from "../../internal/slot-context.ts";
 import {
+  assertBoolean,
   assertIdentifier,
   parseField,
   snapshotInput,
@@ -56,6 +62,31 @@ function normalizeSearchRange(
   };
 }
 
+function readDraft(input: AvailabilityDraft) {
+  const draft = snapshotInput(input, ["options", "draft"]);
+  for (const key of Object.keys(draft)) {
+    if (
+      ![
+        "durationMinutes",
+        "slotIntervalMinutes",
+        "bufferBeforeMinutes",
+        "bufferAfterMinutes",
+        "minNoticeMinutes",
+        "bookingWindow",
+        "bookingLimits",
+        "requiresConfirmation",
+      ].includes(key)
+    )
+      throw validationError("invalid_field", key, ["options", "draft", key]);
+  }
+  const patch = normalizePatch(draft);
+  return (context: SlotContext) => {
+    const bookingType = { ...context.bookingType, ...patch };
+    if (draft.bookingLimits === null) delete bookingType.bookingLimits;
+    return { ...context, bookingType };
+  };
+}
+
 /** Lists instant or inclusive viewer-date slots with one clock snapshot and complete conflict bounds. */
 export function createAvailabilityList<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
@@ -63,7 +94,21 @@ export function createAvailabilityList<Tx>(
 ): AvailabilityNamespace<Tx, true>["list"] {
   return async (input, options) => {
     input = snapshotInput(input);
+    if (context.staffScheduling && options !== undefined)
+      options = snapshotInput(options, ["options"]);
     const scheduling = readSchedulingOptions(context, options, "list");
+    const draft =
+      context.staffScheduling && options?.draft !== undefined
+        ? readDraft(options.draft)
+        : undefined;
+    if (
+      draft &&
+      options?.draft?.durationMinutes !== undefined &&
+      scheduling.policy?.durationMinutes !== undefined
+    )
+      throw validationError("invalid_field", undefined, ["options", "policy", "durationMinutes"]);
+    if (input.includeRemainingSeats !== undefined)
+      assertBoolean(input.includeRemainingSeats, ["includeRemainingSeats"]);
     options = validateOperationOptions(context, options);
     const search = normalizeSearchRange(input, context.maxRangeDays);
     if (input.durationMinutes !== undefined) {
@@ -71,10 +116,11 @@ export function createAvailabilityList<Tx>(
     }
 
     const operation = createOperationContext(context, tenantId);
-    const slotContext = applySchedulingPolicy(
+    const base = applySchedulingPolicy(
       await resolveSlotContext(context, tenantId, input, options),
       scheduling,
     );
+    const slotContext = draft ? draft(base) : base;
     if (slotContext.bookingType.requiresConfirmation) assertApprovalsSupported(context);
     validateBookingDuration(slotContext.bookingType.durationMinutes);
     if (
@@ -84,7 +130,14 @@ export function createAvailabilityList<Tx>(
       throw validationError("duration_mismatch", input.durationMinutes, ["durationMinutes"]);
     }
 
-    return listSlots(context, operation, slotContext, search, options);
+    return listSlots(
+      context,
+      operation,
+      slotContext,
+      search,
+      input.includeRemainingSeats === true,
+      options,
+    );
   };
 }
 
@@ -95,6 +148,8 @@ export function createRescheduleAvailabilityList<Tx>(
   return async (input, options) => {
     input = snapshotInput(input);
     const scheduling = readSchedulingOptions(context, options, "listForReschedule");
+    if (input.includeRemainingSeats !== undefined)
+      assertBoolean(input.includeRemainingSeats, ["includeRemainingSeats"]);
     options = validateOperationOptions(context, options);
     assertIdentifier(input.bookingId, ["bookingId"]);
     if (input.destinationBookingTypeId !== undefined) {
@@ -118,7 +173,15 @@ export function createRescheduleAvailabilityList<Tx>(
       input.destinationBookingTypeId,
     );
 
-    const { slots } = await listSlots(context, operation, slotContext, search, options, booking.id);
+    const { slots } = await listSlots(
+      context,
+      operation,
+      slotContext,
+      search,
+      input.includeRemainingSeats === true,
+      options,
+      booking.id,
+    );
     return { bookingVersion: booking.version, slots };
   };
 }
@@ -128,6 +191,7 @@ async function listSlots<Tx>(
   operation: OperationContext,
   slotContext: SlotContext,
   { range, engineMaxRangeDays, includeSlot }: ReturnType<typeof normalizeSearchRange>,
+  includeRemainingSeats: boolean,
   options: OperationOptions<Tx> | undefined,
   excludeBookingId?: string,
 ): Promise<{ slots: Slot[] }> {
@@ -156,7 +220,7 @@ async function listSlots<Tx>(
   const alternatives = new Map<string, Slot>();
   let common: Slot[] | undefined;
   const { seats } = slotContext;
-  for (const { resourceId, schedule, capacity = 1 } of slotContext.resources) {
+  for (const { resourceId, schedule, externalBusy = [], capacity = 1 } of slotContext.resources) {
     const { slots: generated } =
       seats > capacity
         ? { slots: [] }
@@ -172,7 +236,7 @@ async function listSlots<Tx>(
                 seats,
                 perResourceBudget,
               ),
-              externalBusy: [],
+              externalBusy,
               now: operation.now,
             },
             {
@@ -183,13 +247,15 @@ async function listSlots<Tx>(
             },
           );
 
-    let slots = includeSlot ? generated.filter(includeSlot) : generated;
+    let slots: Slot[] = includeSlot ? generated.filter(includeSlot) : generated;
     if (excludeBookingId === undefined && slotContext.bookingType.requiresConfirmation) {
       slots = slots.filter(
         ({ startsAt }) => !approvalWindowClosed(slotContext.bookingType, startsAt, operation.now),
       );
     }
 
+    if (includeRemainingSeats && slots.length)
+      projectSeats(slots, blocked.get(resourceId) ?? [], capacity, slotContext.bookingType);
     if (slotContext.selectOne) {
       for (const slot of slots) {
         const existing = alternatives.get(slot.startsAt);
@@ -197,13 +263,21 @@ async function listSlots<Tx>(
           alternatives.set(slot.startsAt, slot);
         } else {
           existing.resourceIds.push(resourceId);
+          if (includeRemainingSeats)
+            existing.remainingSeats = Math.max(existing.remainingSeats!, slot.remainingSeats!);
         }
       }
     } else if (common === undefined) {
       common = slots;
     } else {
-      const endsByStart = new Map(slots.map(({ startsAt, endsAt }) => [startsAt, endsAt]));
-      common = common.filter(({ startsAt, endsAt }) => endsByStart.get(startsAt) === endsAt);
+      const byStart = new Map(slots.map((slot) => [slot.startsAt, slot]));
+      common = common.filter((slot) => {
+        const match = byStart.get(slot.startsAt);
+        if (match?.endsAt !== slot.endsAt) return false;
+        if (includeRemainingSeats)
+          slot.remainingSeats = Math.min(slot.remainingSeats!, match.remainingSeats!);
+        return true;
+      });
     }
   }
 

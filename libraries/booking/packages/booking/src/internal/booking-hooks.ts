@@ -54,9 +54,12 @@ export async function beforeBooking<Tx, Key extends keyof Before>(
   if (callback) {
     resolveOperationScope(context.boundOptions, options);
     try {
+      // Provider snapshots stay inside admission and never enter hook payloads.
+      const hookOptions = { ...scheduling };
+      delete hookOptions.externalBusy;
       return await callback(structuredClone(input), {
         ...hookContext(context, tenantId, options),
-        ...structuredClone(scheduling),
+        ...structuredClone(hookOptions),
       });
     } catch (error) {
       throw new BeforeHookFailure(error);

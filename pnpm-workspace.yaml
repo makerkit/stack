@@ -16,6 +16,7 @@ packages:
   - libraries/bulk-operations/packages/*
   - libraries/limits
   - libraries/notifications
+  - libraries/messaging
   - libraries/entitlements
   - libraries/public-intake
   - libraries/integrations

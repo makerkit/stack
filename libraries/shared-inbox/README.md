@@ -122,17 +122,17 @@ const inboxStore = postgresSharedInboxStore(executor, { schema: "support_queue" 
 
 ## Authorization
 
-Derive the tenant from the authenticated server context and pass it to `forTenant`. The one `authorize` hook runs once per operation, inside its transaction, and receives `{ actor, operation, tx, … }` discriminated by `operation`. Return `true` to allow.
+Derive the tenant from the authenticated server context and pass it to `forTenant`. The `authorize` hook runs inside each transaction and receives `{ actor, operation, tx, … }` discriminated by `operation`. Return `true` to allow.
 
-| `operation`                                                                              | Asked by                 | Also carries                                                        |
-| ---------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------- |
-| `open`                                                                                   | `open`                   | `conversationId`                                                    |
-| `read`                                                                                   | `get`, `delivery`        | `conversationId`                                                    |
-| `review`                                                                                 | `draft`, `pendingDrafts` | `conversationId`                                                    |
-| `deliver`                                                                                | `reportDelivery`         | `conversationId`                                                    |
-| `list`                                                                                   | `list`                   | The queue `query`: `state`, `assigneeId`, `pendingReview`, `order`  |
-| `receive`, `note`, `reply`, `propose`, `approve`, `reject`, `close`, `resume_automation` | `execute`                | `conversationId`                                                    |
-| `assign`, `handoff`                                                                      | `execute`                | `conversationId` and `assigneeId`; verify the assignee's membership |
+| `operation`                                                                              | Asked by                                                  | Also carries                                                        |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `open`                                                                                   | `open`                                                    | `conversationId`                                                    |
+| `read`                                                                                   | `get`, `delivery`                                         | `conversationId`                                                    |
+| `review`                                                                                 | `draft`, `pendingDrafts`                                  | `conversationId`                                                    |
+| `deliver`                                                                                | `reportDelivery`, `deliveries.*`, externally sent replies | `conversationId`, `method`                                          |
+| `list`                                                                                   | `list`                                                    | The queue `query`: `state`, `assigneeId`, `pendingReview`, `order`  |
+| `receive`, `note`, `reply`, `propose`, `approve`, `reject`, `close`, `resume_automation` | `execute`                                                 | `conversationId`                                                    |
+| `assign`, `handoff`                                                                      | `execute`                                                 | `conversationId` and `assigneeId`; verify the assignee's membership |
 
 Following the Stack conventions, a refusal or a missing ticket returns `null` from reads (`get`, `draft`, `pendingDrafts`, `list`, `delivery`) and throws `SharedInboxError` with code `NOT_FOUND` from commands (`open`, `execute`, `reportDelivery`), so callers cannot tell the two apart.
 
@@ -146,18 +146,18 @@ Inbox commands also pass through the Conversations `authorize` hook for the mess
 
 Route changes to managed threads, including incoming shared messages, through `execute` so the ticket revision stays current. Every command carries `conversationId`, `actorId`, an idempotency `key` and a `type`:
 
-| `type`              | Other fields                                                   | Effect                                                                                                  |
-| ------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `receive`           | `body`, `replyTo?`, `source?`                                  | Appends a customer's shared message and moves the ticket to `waiting_for_team`, also when it was closed |
-| `note`              | `body`, `replyTo?`, `expectedRevision`                         | Appends a private staff note. It never invokes the delivery callback                                    |
-| `reply`             | `body`, `replyTo?`, `expectedRevision`, `conversationRevision` | Appends a shared reply, queues its delivery and moves the ticket to `waiting_for_customer`              |
-| `propose`           | `body`, `expectedRevision`, `conversationRevision`             | Stores a pending draft. The command key becomes the draft ID                                            |
-| `approve`           | `draftId`, `body?`, `expectedRevision`                         | Sends the draft, or the replacement `body`, as a reply                                                  |
-| `reject`            | `draftId`, `expectedRevision`                                  | Marks the draft rejected and sends nothing                                                              |
-| `assign`            | `assigneeId` (or `null`), `expectedRevision`                   | Sets or clears the assignee                                                                             |
-| `handoff`           | `assigneeId` (or `null`), `expectedRevision`                   | Sets or clears the assignee, moves the ticket to `waiting_for_team` and pauses automation               |
-| `resume_automation` | `expectedRevision`                                             | Clears `automationPaused`                                                                               |
-| `close`             | `expectedRevision`                                             | Closes the ticket                                                                                       |
+| `type`              | Other fields                                                                | Effect                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `receive`           | `body`, `replyTo?`, `source?`                                               | Appends a customer's shared message and moves the ticket to `waiting_for_team`, also when it was closed |
+| `note`              | `body`, `replyTo?`, `expectedRevision`                                      | Appends a private staff note. It never invokes the delivery callback                                    |
+| `reply`             | `body`, `replyTo?`, `expectedRevision`, `conversationRevision`, `delivery?` | Appends a shared reply, queues it unless already sent and moves the ticket to `waiting_for_customer`    |
+| `propose`           | `body`, `expectedRevision`, `conversationRevision`                          | Stores a pending draft. The command key becomes the draft ID                                            |
+| `approve`           | `draftId`, `body?`, `expectedRevision`                                      | Sends the draft, or the replacement `body`, as a reply                                                  |
+| `reject`            | `draftId`, `expectedRevision`                                               | Marks the draft rejected and sends nothing                                                              |
+| `assign`            | `assigneeId` (or `null`), `expectedRevision`                                | Sets or clears the assignee                                                                             |
+| `handoff`           | `assigneeId` (or `null`), `expectedRevision`                                | Sets or clears the assignee, moves the ticket to `waiting_for_team` and pauses automation               |
+| `resume_automation` | `expectedRevision`                                                          | Clears `automationPaused`                                                                               |
+| `close`             | `expectedRevision`                                                          | Closes the ticket                                                                                       |
 
 `expectedRevision` is the ticket `revision` the actor last read; each applied command adds one. `conversationRevision` is the transcript revision from Conversations. `execute` returns one of:
 
@@ -240,6 +240,120 @@ Each ticket exposes ISO 8601 UTC times:
 
 ## Delivery
 
+Use managed delivery when several workers consume the same queue, a provider reports receipts or operators need explicit retries. The host runs the queue, submits messages and verifies webhooks. For simple delivery reporting, see [the default workflow](#default-delivery-reporting).
+
+### Managed delivery
+
+Apply `migrations` as shown above. Version 2 adds `delivery_attempt` and a message lookup index. Apply version 3 before deploying the new workers. It supports cancelled retries, code-only errors and recovery queries. Drain all older delivery writers, including webhook consumers, retry handlers and reconciliation jobs. Upgrade them together before accepting code-only errors or enabling receipt-based retries. Each submission attempt keeps its own provider binding. The original `delivery` table stays intact. Enable the option only after the outbox accepts a distinct `jobKey` on each retry and workers understand managed jobs.
+
+```ts
+import { createSharedInbox } from "@makerkit/shared-inbox";
+import { postgresSharedInboxStore } from "@makerkit/shared-inbox/postgres";
+
+const managed = createSharedInbox({
+  conversations,
+  store: postgresSharedInboxStore(executor, { managedDeliveries: true }),
+  deliveryLeaseMs: 60_000,
+  authorize: authorizeInbox,
+  async enqueueReply({ tenantId, conversationId, messageId, jobKey, tx }) {
+    await tx.query(
+      "INSERT INTO outbound_chat (tenant_id, conversation_id, message_id, job_key) VALUES ($1, $2, $3, $4)",
+      [tenantId, conversationId, messageId, jobKey ?? null],
+    );
+  },
+}).forTenant(tenantId);
+```
+
+New replies and approved drafts now enqueue managed jobs. Give the outbox a unique key on tenant and job key. If it also holds legacy jobs, restrict any uniqueness constraint on tenant, conversation and message to rows where `job_key IS NULL` so retries can create distinct jobs. A legacy job has no `jobKey` and still uses `delivery` and `reportDelivery`. Those methods cannot read or overwrite managed rows. Drain existing jobs on their original path. On rollback, disable the option on the client creating new replies. Keep a separate client with `managedDeliveries: true` for outstanding attempts and receipts. Never pass an externally sent reply to an older library version that ignores `delivery`.
+
+All methods under `deliveries` require `operation: "deliver"` for the ticket. Use `request.method` in `authorize` to grant support staff `get`, `list` and `retry` while reserving `claim`, `settle`, `receipt`, `reconcile` and `recordSent` for trusted services. The separate checks for legacy reporting and externally sent replies use `reportDelivery` and `reply`. A missing or refused `get` returns `null`. The recovery list omits inaccessible rows and can return an empty page. Commands throw `NOT_FOUND` on refusal except for unmatched webhooks. Calls on a store without managed support fail with `INVALID_INPUT`.
+
+<!-- snippet:preamble -->
+
+```ts
+import type { DeliveryClaim, SendOutcome } from "@makerkit/shared-inbox";
+
+declare const managed: SharedInboxClient;
+declare const job: { conversationId: string; messageId: string; jobKey: string };
+declare function submitOnce(
+  input: Pick<DeliveryClaim, "tenantId" | "conversationId" | "messageId" | "idempotencyKey">,
+): Promise<SendOutcome>;
+```
+
+```ts
+const worker = { conversationId: job.conversationId, actorId: "chat-worker" };
+const { deliveries } = managed;
+const claim = await deliveries.claim(worker, job);
+if (claim.status === "claimed" && Date.now() < Date.parse(claim.expiresAt)) {
+  const { tenantId, conversationId, messageId, idempotencyKey } = claim;
+  let result: SendOutcome;
+  try {
+    result = await submitOnce({ tenantId, conversationId, messageId, idempotencyKey });
+  } catch {
+    result = { status: "unknown" };
+  }
+  const settlement = await deliveries.settle(worker, claim, result);
+  if (settlement.status === "stale") {
+    // Reconcile with the provider before deciding whether the message can be retried.
+  }
+}
+```
+
+- **Claim** on a root client. The lease must commit before sending. A joined claim fails with `INVALID_INPUT`. A competing job sees `in_flight`, `settled` with the submission outcome, or `stale` for a previous job key. Pass the entire job to prevent an old job from claiming a newer attempt. Calling with just `{ messageId }` targets the latest attempt. An explicit `jobKey: undefined` is invalid.
+- **Send once** after verifying the exact shared message and checking that the claim has time left before `expiresAt`. Use the provider's idempotency mechanism when available. Return `{ status: "sent", reference: { mailbox, providerId } }` when accepted. Use `failed` only for definite non-submission or rejection. Use `unknown` for timeouts or uncertainty. Preserve the provider reference whenever available so callbacks can be matched. Both allow a redacted `error: { code, message? }`. Supply a short ID as code. Settlement and failed receipts replace control characters and line breaks with spaces, repair malformed Unicode and truncate to 1,000 UTF-16 units. Empty details are omitted. This does not redact personal data. Never pass credentials or raw provider responses.
+- **Settle** with the original claim. A lost database acknowledgement permits repeating the identical settlement. Never resubmit to recover it. Keep the claim token private. A repeated settlement returns `duplicate` while its submission outcome stands. A conflicting or expired claim returns `stale`, as does a settlement superseded by a reconciliation or a receipt that changed the submission outcome. At expiry the submission becomes `unknown`, even if the worker never reached the provider. Reads project this state and the next claim, settlement, retry or reconciliation persists it. The default lease is 60 seconds.
+- **Reconcile** an unknown outcome using provider evidence and the revision from `deliveries.get(worker, messageId)`. Call `deliveries.reconcile(worker, { messageId, expectedRevision, status: "sent", reference })` for confirmed acceptance, or pass `status: "failed"` for confirmed non-submission. A known reference stays bound to the attempt. Before confirming non-submission, make sure the original worker can no longer submit. Lease expiry alone cannot stop a provider request.
+- **Retry** a failed submission or a verified failed receipt with `deliveries.retry(worker, { messageId, expectedRevision })`. Success returns `queued`, adds an attempt with a fresh job key and invokes `enqueueReply` in the same transaction. If enqueue fails, the previous failure remains. Replays return `duplicate` or `stale`. No automatic resend occurs.
+
+### Provider receipts
+
+Verify the webhook in the host, resolve its tenant and supply a trusted actor. The mailbox must identify the namespace of the provider's ID, including the provider account or chat where needed. Each tenant, mailbox and provider ID tuple belongs to one attempt.
+
+```ts
+const result = await managed.deliveries.receipt(
+  { actorId: "verified-webhook" },
+  { reference: { mailbox: "whatsapp/support", providerId: "msg-42" }, status: "read" },
+);
+if (result.status === "unmatched") {
+  // Persist the event for bounded replay. The sender might still be settling.
+}
+```
+
+A missing or inaccessible binding returns `unmatched`. A new receipt returns `recorded`. Equal states return `duplicate`. An earlier attempt’s `delivered` or `read` receipt records the evidence and cancels any still-queued retry under the same ticket lock used by `claim`. The queued job will see `settled` with outcome `cancelled`. A claim that committed first cannot be recalled, but the evidence prevents another retry. A late `sent` also cancels a queued retry after a submission failure unless that provider has already reported a failed receipt. If the acceptance is later followed by `failed`, refresh the recovery queue and explicitly retry with the new revision. The cancelled job never becomes runnable again.
+
+Receipt precedence is `sent` → `failed` → `delivered` → `read`, allowing skipped steps. A failed receipt can carry its own redacted error. An accepted submission remains `sent` even if its receipt reports failure. A positive receipt can confirm acceptance of a submission marked `unknown` or `failed`. For example, a delayed `sent` after a `failed` receipt returns `recorded` if it confirms acceptance, preserves the failure receipt and advances the revision. Otherwise backwards changes return `stale`. Use `delivery.receipt?.status ?? delivery.status` for display. A verified failed receipt permits an explicit retry. Check the provider error and correct the cause first.
+
+### Find attempts after a worker restart
+
+Call `deliveries.list({ actorId }, { status: "unknown", limit: 25 })` on the tenant client. Use `status: "failed"` for failed submissions and failure receipts. Only the latest attempt per message is returned. The service checks `deliver/list` on each ticket before exposing results. Continue with `nextCursor` and the same status. Pages use conversation ID then message ID, and omit job keys and claim tokens.
+
+Use `retryable` to decide whether to show a resend action. It describes the delivery state. Your authorization policy still decides who may retry. `priorReceiptStatus` shows the strongest receipt across earlier attempts, ordered `read`, `delivered`, `sent`, then `failed`. A failed attempt after an earlier successful delivery remains visible with `retryable: false`. A cancelled retry can reappear with `retryable: true` when the older acceptance turns into a confirmed failure.
+
+At the exact lease deadline, `get` and `list` show an unknown outcome even without a running worker. Reads do not write. Use the returned conversation, message ID and revision for reconciliation after verifying the provider outcome. An unknown submission with a verified failure receipt can appear under both filters.
+
+If you implemented the preview `DeliveryAttemptStore` yourself, replace `hasDelivered` with the `priorReceiptStatus` projection on attempt reads. The `issues` query now returns conversation and message ID pairs in ascending order, strictly after the supplied pair. Include a failed predecessor when all its successors were cancelled. The service authorizes each ticket before loading the current attempt.
+
+### Replies already sent by the host
+
+For a new template or bot response, include its reference in the reply command. Omit `delivery` entirely to queue a new send. An explicit `delivery: undefined` is invalid. Both `reply` and `deliver` must be allowed. The message, ticket and sent attempt commit together without enqueueing. Reuse the original key and reference to replay.
+
+```ts
+await managed.execute({
+  actorId: "bot",
+  conversationId: "case/pump-42",
+  key: "template/42",
+  type: "reply",
+  body: "An engineer is on the way.",
+  expectedRevision: 1,
+  conversationRevision: 1,
+  delivery: { status: "sent", reference: { mailbox: "whatsapp/support", providerId: "msg-43" } },
+});
+```
+
+For an existing message appended directly through Conversations, configure `isOutboundReply` on `createSharedInbox` to verify outbound provenance through the provided transaction. Then call `deliveries.recordSent(actor, { messageId, reference })`. The actor needs Conversations read access. Without positive attestation, shared visibility alone is insufficient. Private notes, inbox intake and messages with queued deliveries are ineligible. Repeating the same external binding returns `duplicate` after checking access and provenance again.
+
+### Default delivery reporting
+
 `enqueueReply` receives `{ tenantId, conversationId, messageId, tx }`. Insert a durable outbox job keyed by tenant, conversation and message through `tx`, in that transaction; if it throws, the reply rolls back. The worker should read the exact message, verify it is shared, and use the provider's idempotency mechanism when available.
 
 Before starting a send or reconciliation attempt, read `inbox.delivery` and keep its `revision` with the attempt. Pass that exact value as `expectedRevision` to `inbox.reportDelivery`, which returns `{ status: "recorded" | "duplicate" | "stale" }` and throws `NOT_FOUND` for an unknown or refused delivery. Re-reading the revision when a late callback arrives would let it overwrite a newer outcome. A report's `status` is `sent`, `failed` or `unknown`. A `sent` outcome is terminal. Reconcile an `unknown` outcome with the provider before resending.
@@ -258,7 +372,7 @@ async function enqueuePublicReply({ tenantId, conversationId, messageId, tx }: O
 // In the worker, for one outbox job.
 const worker = { conversationId: "case/pump-42", actorId: "outbox-worker" };
 const delivery = await inbox.delivery(worker, outboxJob.messageId);
-if (delivery && delivery.status !== "sent") {
+if (delivery?.status === "queued") {
   const providerId = await sendEmail(outboxJob);
   const report = await inbox.reportDelivery(worker, {
     messageId: outboxJob.messageId,
@@ -269,6 +383,8 @@ if (delivery && delivery.status !== "sent") {
   if (report.status === "stale") console.log("A newer outcome was recorded first");
 }
 ```
+
+### Inbound events
 
 Pass `source: { mailbox, eventId }` on verified inbound events to deduplicate independently of caller keys. If routing changes between deliveries, the command returns `route_conflict`. The route receipt keeps only the tenant, mailbox and event IDs, the original conversation ID and the first receipt time. It survives ticket deletion and blocks replays even if the conversation ID is reused. Delete receipts by tenant at the end of the provider's replay window or when deleting the tenant.
 
@@ -417,6 +533,7 @@ Expected refusals throw `SharedInboxError`. Test for a code with `isSharedInboxE
 | Code                    | When                                                                                                                    |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `NOT_FOUND`             | A command's ticket, conversation, draft or delivery does not exist, or `authorize` refused; reads return `null` instead |
+| `CONFLICT`              | A provider reference belongs to another attempt or a reply already has a different delivery                             |
 | `FORBIDDEN`             | A draft's author tried to approve or reject it; `details: { reason: "self_review" }`                                    |
 | `INVALID_INPUT`         | An argument failed validation; `details: { path, reason }`                                                              |
 | `NESTED_COMMAND`        | A hook started another inbox command on the executor of a joined command                                                |
@@ -425,7 +542,7 @@ Expected refusals throw `SharedInboxError`. Test for a code with `isSharedInboxE
 
 ## Testing
 
-`@makerkit/shared-inbox/testing` exports `createTestSharedInbox`, which runs the real Conversations and inbox migrations on in-process PGlite and records every reply handed to `enqueueReply`. Install `@electric-sql/pglite` as a dev dependency.
+`@makerkit/shared-inbox/testing` exports `createTestSharedInbox`, which runs the real Conversations and inbox migrations on in-process PGlite and records every reply handed to `enqueueReply`. Pass `{ managedDeliveries: true }` to exercise claims, retries and receipts. Install `@electric-sql/pglite` as a dev dependency.
 
 ```ts
 import { createTestSharedInbox } from "@makerkit/shared-inbox/testing";

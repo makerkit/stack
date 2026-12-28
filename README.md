@@ -57,7 +57,7 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 
 | Library                                                | Use it to                                                                                             |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| [Booking](libraries/booking/README.md)                 | Find available slots, reserve a room and a host together, or manage seats in a class.                 |
+| [Booking](libraries/booking/README.md)                 | Check host calendars, show open seats, reserve appointments and block time off.                       |
 | [Forms](libraries/forms/README.md)                     | Publish form revisions, save drafts, and collect submissions with conditional steps.                  |
 | [Files](libraries/files/README.md)                     | Resume private uploads to R2 or S3-compatible storage, verify the bytes, and attach files to records. |
 | [Imports](libraries/imports/README.md)                 | Map CSV columns, preview changes, resume a run, and reconcile every row.                              |
@@ -70,8 +70,9 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 | [Approvals](libraries/approvals/README.md)             | Assign reviewers and keep a decision history for a specific version of a record.                      |
 | [Change History](libraries/change-history/README.md)   | Record each change to a record once, refuse stale edits, confirm actions once and erase text.         |
 | [Conversations](libraries/conversations/README.md)     | Attach ordered discussion threads to records and control who can see each message.                    |
-| [Shared Inbox](libraries/shared-inbox/README.md)       | Assign conversations, track who owes a reply, and review drafts before sending.                       |
+| [Shared Inbox](libraries/shared-inbox/README.md)       | Assign conversations, review replies, claim sends and track provider receipts.                        |
 | [Notifications](libraries/notifications/README.md)     | Save an inbox item and queue email delivery together, using your own sender.                          |
+| [Messaging](libraries/messaging/README.md)             | Schedule customer messages, limit frequency, route fallback channels and track receipts.              |
 | [Integrations](libraries/integrations/README.md)       | Deliver signed webhooks, track retries, and recognize repeated inbound deliveries.                    |
 | [Public Intake](libraries/public-intake/README.md)     | Accept anonymous writes from other sites with size caps, signed tokens, rate limits and spam checks.  |
 
@@ -137,6 +138,7 @@ server for tests that need concurrent connections.
 | Imports         | `@makerkit/imports/testing`          | `createTestImports`                                                  |
 | Bulk Operations | `@makerkit/bulk-operations/testing`  | `createTestBulkOperations`                                           |
 | Limits          | `@makerkit/limits/testing`           | `createTestLimits`                                                   |
+| Messaging       | `@makerkit/messaging/testing`        | `createTestMessaging`                                                |
 | Notifications   | `@makerkit/notifications/testing`    | `createTestNotifications`                                            |
 | Entitlements    | `@makerkit/entitlements/testing`     | `createTestEntitlements`                                             |
 | Integrations    | `@makerkit/integrations/testing`     | `createTestIntegrations`                                             |

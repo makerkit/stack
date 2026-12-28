@@ -73,6 +73,28 @@ describeWithDatabase("node-postgres", () => {
     }
   });
 
+  test("a second wrapper around one client cannot read uncommitted data", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const writer = fromPg(client);
+    const reader = fromPg(client);
+    try {
+      await writer.query("CREATE TEMP TABLE isolated (id int)", []);
+      let read: Promise<unknown> | undefined;
+      await expect(
+        writer.transaction(async (tx) => {
+          await tx.query("INSERT INTO isolated VALUES (1)", []);
+          read = reader.query("SELECT id FROM isolated", []);
+          await tx.query("SELECT 1", []);
+          throw new Error("undo");
+        }),
+      ).rejects.toThrow("undo");
+      await expect(read).resolves.toEqual({ rows: [] });
+    } finally {
+      await client.end();
+    }
+  });
+
   test("with a single Client, root queries wait for the open transaction to finish", async () => {
     const { executor, close } = await openClient();
     const inside = barrier();

@@ -38,7 +38,8 @@ BEGIN
         ('provider_id', provider_id)
       ) AS ids(field, identifier)
   ) AS preview_ids
-  WHERE length(identifier) + regexp_count(identifier COLLATE "C", '[\U00010000-\U0010FFFF]') NOT BETWEEN 1 AND 255
+  -- Each supplementary character occupies two UTF-16 units. This also works on PostgreSQL 14.
+  WHERE length(regexp_replace(identifier COLLATE "C", '[\U00010000-\U0010FFFF]', 'xx', 'g')) NOT BETWEEN 1 AND 255
      OR identifier COLLATE "C" ~ '[\x01-\x1f\x7f-\x9f]'
   LIMIT 1;
   IF FOUND THEN

@@ -10,7 +10,7 @@ import {
   assertCommandSucceeded,
   assertNoConfigurationConflict,
 } from "../../internal/command-result.ts";
-import { validateOperationOptions } from "../../internal/operation-options.ts";
+import { configurationGuard, validateOperationOptions } from "../../internal/operation-options.ts";
 import { BookingError } from "@makerkit/booking-core";
 import { createOperationContext } from "../../internal/context.ts";
 import { validateMetadata } from "../../internal/metadata.ts";
@@ -18,7 +18,7 @@ import type { Resource } from "@makerkit/booking-core";
 import type { ServiceContext } from "../../internal/context.ts";
 import type { MetadataSchemas } from "../../metadata.ts";
 import type { ArchiveResourceInput, UpdateResourceInput } from "../../namespaces/resources.ts";
-import type { OperationOptions } from "../../options.ts";
+import type { MutationOptions, OperationOptions } from "../../options.ts";
 
 function validatePatch(input: UpdateResourceInput): Partial<Resource> {
   assertIdentifier(input.id, ["id"]);
@@ -112,13 +112,15 @@ export async function updateResource<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
   input: UpdateResourceInput,
-  options?: OperationOptions<Tx>,
+  options?: MutationOptions<Tx>,
 ): Promise<Resource> {
   input = snapshotInput(input);
   const patch = validatePatch(input);
+  const checkVersion = configurationGuard(options);
   const adapterOptions = validateOperationOptions(context, options);
   const operation = createOperationContext(context, tenantId);
   const current = await readResource(context, tenantId, input.id, adapterOptions);
+  checkVersion(current);
 
   if (typeof patch.defaultScheduleId === "string") {
     await validateDefaultSchedule(
@@ -138,14 +140,16 @@ export async function archiveResource<Tx>(
   context: ServiceContext<Tx, MetadataSchemas>,
   tenantId: string,
   input: ArchiveResourceInput,
-  options?: OperationOptions<Tx>,
+  options?: MutationOptions<Tx>,
 ): Promise<Resource> {
   input = snapshotInput(input);
   assertIdentifier(input.id, ["id"]);
 
+  const checkVersion = configurationGuard(options);
   const adapterOptions = validateOperationOptions(context, options);
   const operation = createOperationContext(context, tenantId);
   const current = await readResource(context, tenantId, input.id, adapterOptions);
+  checkVersion(current);
 
   if (current.archivedAt !== null) {
     return current;

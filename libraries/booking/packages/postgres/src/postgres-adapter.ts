@@ -1,3 +1,4 @@
+import { readBlocks, writeBlock } from "./internal/resource-blocks.ts";
 import { BookingError, isBookingError } from "@makerkit/booking";
 import { fromEpochMs } from "@makerkit/booking/adapter";
 import type { BookingAdapter, BookingReads } from "@makerkit/booking/adapter";
@@ -434,6 +435,18 @@ export function postgresAdapter(
   const common = {
     id: "postgres",
     contractVersion: 1 as const,
+    blocks: {
+      async read(input, options) {
+        requireSupportedTransaction(joining, options);
+        const tx = options?.transaction;
+        return runAdapterOperation(tx, () => readBlocks(executor, schema, input, tx));
+      },
+      async write(command, options) {
+        requireSupportedTransaction(joining, options);
+        const tx = options?.transaction;
+        return runAdapterOperation(tx, () => writeBlock(executor, schema, command, now, tx));
+      },
+    },
     async execute(command, executionOptions) {
       requireSupportedTransaction(joining, executionOptions);
       const transaction = executionOptions?.transaction;
@@ -450,7 +463,7 @@ export function postgresAdapter(
     },
   } satisfies Pick<
     BookingAdapter<SqlExecutor>,
-    "id" | "contractVersion" | "execute" | "checkSchema"
+    "id" | "contractVersion" | "execute" | "checkSchema" | "blocks"
   >;
 
   if (transaction !== undefined) {
@@ -462,6 +475,7 @@ export function postgresAdapter(
         roundRobin: true,
         historicalRoundRobin: true,
         bookingTransfers: true,
+        multiResourceList: true,
         capacity: true,
         holds: true,
         approvals: true,
@@ -483,6 +497,7 @@ export function postgresAdapter(
       joinTransaction: false,
       roundRobin: true,
       bookingTransfers: true,
+      multiResourceList: true,
       capacity: true,
       // A clocked decision needs a rollback boundary after checking the lock.
       ...(now === undefined ? { holds: true as const, approvals: true as const } : {}),

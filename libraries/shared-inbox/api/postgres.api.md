@@ -30,6 +30,8 @@ export declare function sharedInboxMigrations(options?: SharedInboxMigrationsOpt
  */
 export declare const migrations: MigrationSet;
 export type PostgresSharedInboxStoreOptions = {
+  /** Use managed claims and receipts for new replies. Legacy delivery rows remain accessible. */
+  managedDeliveries?: boolean;
   /** The schema the migrations were applied to. Defaults to `shared_inbox`. */
   schema?: string;
 };

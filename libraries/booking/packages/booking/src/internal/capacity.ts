@@ -4,7 +4,7 @@ import type { MetadataSchemas } from "../metadata.ts";
 import type { ServiceContext } from "./context.ts";
 import { validationError } from "./validation.ts";
 
-interface SeatRange extends IntervalMs {
+export interface SeatRange extends IntervalMs {
   seats?: number;
 }
 
@@ -14,18 +14,13 @@ export function saturatedRanges(
   capacity: number,
   seats: number,
 ): IntervalMs[] {
-  const events = new Map<number, number>();
-  for (const { startMs, endMs, seats = 1 } of ranges) {
-    events.set(startMs, (events.get(startMs) ?? 0) + seats);
-    events.set(endMs, (events.get(endMs) ?? 0) - seats);
-  }
-
+  const events = occupancyEvents(ranges);
   const exceeds = (occupied: number) => occupied + seats > capacity;
   const blocked: IntervalMs[] = [];
   let occupied = 0;
   let startMs: number | undefined;
   // Combine all events at the same instant so touching ranges obey half-open bounds.
-  for (const [at, delta] of [...events].sort(([a], [b]) => a - b)) {
+  for (const [at, delta] of events) {
     const wasSaturated = exceeds(occupied);
     occupied += delta;
     const isSaturated = exceeds(occupied);
@@ -81,4 +76,40 @@ export function capacityBlockedRanges(
     }
   }
   return capacity === 1 ? ranges : saturatedRanges(ranges, capacity, seats);
+}
+
+function occupancyEvents(ranges: readonly SeatRange[]) {
+  const events = new Map<number, number>();
+  for (const { startMs, endMs, seats = 1 } of ranges) {
+    events.set(startMs, (events.get(startMs) ?? 0) + seats);
+    events.set(endMs, (events.get(endMs) ?? 0) - seats);
+  }
+
+  return [...events].sort(([a], [b]) => a - b);
+}
+
+/** Generated slots are ordered, fixed-duration windows. Keep the peak over each buffered
+ * window in a decreasing queue so dense calendars don't rescan all bookings per start. */
+export function projectSeats(
+  slots: { startsAt: string; endsAt: string; remainingSeats?: number }[],
+  ranges: readonly SeatRange[],
+  capacity: number,
+  type: { bufferBeforeMinutes: number; bufferAfterMinutes: number },
+) {
+  const events = occupancyEvents(ranges);
+  const peaks: { until: number; occupied: number }[] = [];
+  let head = 0,
+    index = 0,
+    occupied = 0;
+  for (const slot of slots) {
+    const start = Date.parse(slot.startsAt) - type.bufferBeforeMinutes * 60_000;
+    const end = Date.parse(slot.endsAt) + type.bufferAfterMinutes * 60_000;
+    while (index < events.length && events[index]![0] < end) {
+      occupied += events[index++]![1];
+      while (peaks.length > head && peaks.at(-1)!.occupied <= occupied) peaks.pop();
+      peaks.push({ until: events[index]?.[0] ?? Infinity, occupied });
+    }
+    while (head < peaks.length && peaks[head]!.until <= start) head++;
+    slot.remainingSeats = capacity - (peaks[head]?.occupied ?? 0);
+  }
 }

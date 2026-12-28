@@ -1,3 +1,4 @@
+import type { BlockQuery } from "../adapter.ts";
 import { BookingError, fromEpochMs, isBookingStatus, parseInstant } from "@makerkit/booking-core";
 import type { ValidationFailedReason } from "@makerkit/booking-core";
 
@@ -95,6 +96,27 @@ function validateBlocking(input: Record<string, unknown>): void {
   }
 
   validateRange(input.range, true);
+}
+
+/** Validate private projections and normalize offsets before comparing or binding a query. */
+export function normalizeBlockQuery(input: BlockQuery): BlockQuery {
+  record(input, "input");
+  text(input.tenantId, "tenantId");
+  if (!Array.isArray(input.resourceIds)) invalid("invalid_input", "resourceIds");
+  for (const id of input.resourceIds) text(id, "resourceIds");
+  if (typeof input.includeReason !== "boolean") invalid("invalid_input", "includeReason");
+  if (!Number.isSafeInteger(input.limit) || input.limit < 1) invalid("invalid_limit", "limit");
+  const range = record(input.range, "range");
+  const startsAt = instant(range.startsAt, "range.startsAt");
+  const endsAt = instant(range.endsAt, "range.endsAt");
+  if (startsAt >= endsAt) invalid("invalid_interval", "range");
+  const normalized = { ...input, range: { startsAt, endsAt } };
+  if (input.after !== undefined) {
+    const after = record(input.after, "after");
+    text(after.id, "after.id");
+    normalized.after = { id: after.id, startsAt: instant(after.startsAt, "after.startsAt") };
+  }
+  return normalized;
 }
 
 type ReadMethod =

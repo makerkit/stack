@@ -1,7 +1,7 @@
 import type { JsonObject, Page, Resource } from "@makerkit/booking-core";
 import type { ServiceContext } from "../internal/context.ts";
 import type { MetadataSchemas } from "../metadata.ts";
-import type { OperationOptions } from "../options.ts";
+import type { MutationOptions, OperationOptions } from "../options.ts";
 import { createResource, getResource, listResources } from "../services/resources/create-read.ts";
 import { archiveResource, updateResource } from "../services/resources/update.ts";
 
@@ -48,9 +48,9 @@ export interface ResourcesNamespace<in out Tx> {
   /** Gets a resource; throws `NOT_FOUND` if absent. */
   get(input: GetResourceInput, options?: OperationOptions<Tx>): Promise<Resource>;
   /** Patches supplied fields; null clears the default schedule unless an active booking type uses it (`VALIDATION_FAILED`/`schedule_required`). Stale writes throw `VERSION_CONFLICT`. */
-  update(input: UpdateResourceInput, options?: OperationOptions<Tx>): Promise<Resource>;
+  update(input: UpdateResourceInput, options?: MutationOptions<Tx>): Promise<Resource>;
   /** Archives without deleting data; throws `NOT_FOUND` if absent or `VERSION_CONFLICT` if stale. */
-  archive(input: ArchiveResourceInput, options?: OperationOptions<Tx>): Promise<Resource>;
+  archive(input: ArchiveResourceInput, options?: MutationOptions<Tx>): Promise<Resource>;
   /** Lists resources, including archived rows, in ID order; limit defaults to 50 (maximum 100). */
   list(input?: ListResourcesInput, options?: OperationOptions<Tx>): Promise<Page<Resource>>;
 }

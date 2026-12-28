@@ -61,6 +61,7 @@ export type {
 export type {
   OperationOptions,
   MutationOptions,
+  ExternalBusyOptions,
   SchedulingPolicy,
   ScheduleInput,
   PlacementOptions,
@@ -95,6 +96,8 @@ export type {
   ListBookingTypesInput,
 } from "./namespaces/booking-types.ts";
 export type {
+  AvailabilitySlot,
+  AvailabilityDraft,
   AvailabilityNamespace,
   InstantRangeInput,
   LocalDateRangeInput,
@@ -123,3 +126,14 @@ export type {
   ExpireHoldsInput,
   PurgeExpiredIdempotencyKeysInput,
 } from "./namespaces/maintenance.ts";
+
+export type {
+  ResourceBlock,
+  BlockInterval,
+  BlocksNamespace,
+  StaffBlocksNamespace,
+  CreateBlockInput,
+  CancelBlockInput,
+  RescheduleBlockInput,
+  ListBlocksInput,
+} from "./namespaces/blocks.ts";

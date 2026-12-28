@@ -22,7 +22,8 @@ import type {
   SharedInboxStoreTransaction,
   Ticket,
 } from "./index.ts";
-import { CommandConflict, transactionRequired } from "./errors.ts";
+import { attemptSql, bindAttempts, recoverySql } from "./attempt-store.ts";
+import { CommandConflict, invalidInput, transactionRequired } from "./errors.ts";
 
 /** The schema Shared Inbox uses when the consumer picks none. */
 export const defaultSharedInboxSchema = "shared_inbox";
@@ -126,7 +127,11 @@ export function sharedInboxMigrations(options: SharedInboxMigrationsOptions = {}
     namespace: "shared_inbox",
     defaultSchema: defaultSharedInboxSchema,
     references: { [conversationsReference]: { default: conversationsSchema } },
-    migrations: [{ version: 1, name: "0001_init", sql: initSql }],
+    migrations: [
+      { version: 1, name: "0001_init", sql: initSql },
+      { version: 2, name: "0002_delivery_attempts", sql: attemptSql(conversationsToken) },
+      { version: 3, name: "0003_delivery_recovery", sql: recoverySql },
+    ],
   });
 }
 
@@ -137,6 +142,8 @@ export function sharedInboxMigrations(options: SharedInboxMigrationsOptions = {}
 export const migrations: MigrationSet = sharedInboxMigrations();
 
 export type PostgresSharedInboxStoreOptions = {
+  /** Use managed claims and receipts for new replies. Legacy delivery rows remain accessible. */
+  managedDeliveries?: boolean;
   /** The schema the migrations were applied to. Defaults to `shared_inbox`. */
   schema?: string;
 };
@@ -192,6 +199,8 @@ export function postgresSharedInboxStore(
   options: PostgresSharedInboxStoreOptions = {},
 ): SharedInboxStore {
   const schema = validateSchemaName(options.schema, defaultSharedInboxSchema);
+  const { managedDeliveries: managed = false } = options;
+  if (typeof managed !== "boolean") throw invalidInput("managedDeliveries", "not_boolean");
   const ticket = ident(schema, "ticket");
   const command = ident(schema, "command");
   const draftTable = ident(schema, "draft");
@@ -210,6 +219,7 @@ export function postgresSharedInboxStore(
 
     return {
       executor: tx,
+      ...(managed ? { attempts: bindAttempts(schema, rows) } : {}),
       async create(scope, now) {
         await rows(sql`INSERT INTO ${ticket} (tenant_id,conversation_id,last_activity_at)
           VALUES (${scope.tenantId},${scope.conversationId},${nowOr(now)}) ON CONFLICT DO NOTHING`);

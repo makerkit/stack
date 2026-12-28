@@ -16,6 +16,61 @@ import { blockedFor, codeOf, defineCase, expectFailure, expectOk } from "./helpe
 export function lifecycleCases<Tx>(): ConformanceCase<Tx>[] {
   return [
     defineCase<Tx>({
+      id: "R1.resource-blocks",
+      suite: "lifecycle",
+      title: "Whole-resource closures and transient spacing use distinct conflict bounds",
+      async run({ adapter }) {
+        if (!adapter.blocks) return;
+        const client = createBooking({
+          adapter,
+          clock: { now: () => new Date("2099-01-01T00:00Z") },
+        }).forTenant("blocks");
+        const staff = client.staff();
+        const { id: resourceId } = await client.resources.create({
+          kind: "person",
+          name: "Technician",
+        });
+        await client.schedules.create({
+          resourceId,
+          name: "Daily",
+          isDefault: true,
+          timeZone: "UTC",
+          rules: [{ weekday: 7, start: "08:00", end: "16:00" }],
+        });
+        const { id: bookingTypeId } = await client.bookingTypes.create({
+          name: "Visit",
+          durationMinutes: 30,
+          slotIntervalMinutes: 5,
+          assignments: [{ resourceId }],
+        });
+        const time = (hour: string) => `2099-01-04T${hour}:00.000Z`;
+        const visit = (hour: string) => ({ bookingTypeId, startsAt: time(hour) });
+        const options = { policy: { gapMinutes: 10 } };
+        const range = { from: time("09:00"), to: time("13:00") };
+        const closure = await staff.blocks.create({
+          resourceId,
+          startsAt: time("09:30"),
+          endsAt: time("10:00"),
+          reason: "Break",
+        });
+        expect((await client.blocks.list({ resourceId, range })).items[0]).not.toHaveProperty(
+          "reason",
+        );
+        expect((await staff.blocks.list({ resourceId, range })).items).toEqual([closure]);
+        await expect(client.bookings.create(visit("09:30"))).rejects.toMatchObject({
+          code: "SLOT_UNAVAILABLE",
+        });
+        await staff.bookings.create(visit("10:00"), options);
+        expect((await staff.availability.check(visit("10:35"), options)).available).toBe(false);
+        await expect(staff.bookings.create(visit("10:35"), options)).rejects.toMatchObject({
+          code: "SLOT_UNAVAILABLE",
+        });
+        expect((await staff.bookings.create(visit("10:40"), options)).startsAt).toBe(time("10:40"));
+        await staff.blocks.cancel({ id: closure.id });
+        expect((await client.bookings.create(visit("09:30"))).endsAt).toBe(time("10:00"));
+      },
+    }),
+    defineCase<Tx>({
       id: "R3.recurring-series",
       suite: "lifecycle",
       title: "ADR-0026 recurring booking rollback and idempotent ordered hydration",
