@@ -80,7 +80,7 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 migrations, error types, clocks, cursors, and test helpers.
 [Workers Outbox](https://github.com/makerkit/workers-outbox) lives in a separate repository.
 
-The [Workflows quickstart](libraries/workflows/README.md#route-your-first-lead) runs in memory with the workspace packages. Workflows is unreleased. Choose [PostgreSQL](libraries/workflows/packages/postgres/README.md) for durable state and optionally [Cloudflare Workflows](libraries/workflows/packages/cloudflare/README.md) for execution.
+The [Workflows quickstart](libraries/workflows/README.md#route-your-first-lead) runs in memory with the workspace packages. Choose [PostgreSQL](libraries/workflows/packages/postgres/README.md) for durable state and optionally [Cloudflare Workflows](libraries/workflows/packages/cloudflare/README.md) for execution.
 
 ## How the libraries compose
 
