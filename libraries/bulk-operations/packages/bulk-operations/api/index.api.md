@@ -358,5 +358,5 @@ interface BulkOperationsService<Code extends string = string> {
  * @typeParam Code The refusal codes actions may record, for typed `refuse(code)` and reports.
  */
 export declare function createBulkOperations<const Code extends string = string>(options: BulkOperationsOptions<Code>): BulkOperationsService<Code>;
-export type { BatchInput, BatchOptions, BatchResult, BatchStore, BulkAction, BulkOperationsClient, BulkOperationsErrorCode, BulkOperationsOptions, BulkOperationsService, BulkOperationsStore, Candidate, Decision, Delivery, ItemOutcome, ItemPage, ItemRow, NewRun, Run, RunReport, RunScope, SelectionMode, SettledItem, Settlement, SnapshotInput, StopCode, StoredRun };
+export { type BatchInput, type BatchOptions, type BatchResult, type BatchStore, type BulkAction, type BulkOperationsClient, type BulkOperationsErrorCode, type BulkOperationsOptions, BulkOperationsOptions as BulkOperationsOptions$1, type BulkOperationsService, BulkOperationsService as BulkOperationsService$1, type BulkOperationsStore, BulkOperationsStore as BulkOperationsStore$1, type Candidate, type Decision, type Delivery, Delivery as Delivery$1, type ItemOutcome, type ItemPage, type ItemRow, type NewRun, type Run, type RunReport, type RunScope, type SelectionMode, type SettledItem, type Settlement, type SnapshotInput, type StopCode, type StoredRun };
 ```

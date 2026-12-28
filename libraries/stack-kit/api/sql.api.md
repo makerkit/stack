@@ -362,5 +362,5 @@ export declare function renderSql(options: MigrationTarget & {
   /** Marker on its own line between top-level statements, e.g. Drizzle's `--> statement-breakpoint`. */
   readonly statementSeparator?: string;
 }): Promise<string>;
-export type { MigrateOptions, MigrateResult, Migration, MigrationInfo, MigrationPlan, MigrationReference, MigrationSet, MigrationTarget, SchemaCheck, SqlExecutor, SqlQuery, TransactionalSqlExecutor };
+export { type MigrateOptions, type MigrateResult, type Migration, type MigrationInfo, type MigrationPlan, type MigrationReference, type MigrationSet, MigrationSet as MigrationSet$1, type MigrationTarget, type SchemaCheck, type SqlExecutor, SqlExecutor as SqlExecutor$1, type SqlQuery, type TransactionalSqlExecutor, TransactionalSqlExecutor as TransactionalSqlExecutor$1 };
 ```
