@@ -17,27 +17,46 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./postgres": {
+      "source": "./src/postgres.ts",
       "types": "./dist/postgres.d.mts",
       "default": "./dist/postgres.mjs"
     },
     "./testing": {
+      "source": "./src/testing.ts",
       "types": "./dist/testing.d.mts",
       "default": "./dist/testing.mjs"
     },
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./postgres": {
+        "types": "./dist/postgres.d.mts",
+        "default": "./dist/postgres.mjs"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "./package.json": "./package.json"
+    },
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "test:unit": "vp test run",
+    "test:unit": "vp test run --config ../../tools/vitest.source.ts",
     "test:postgres": "node --test test/postgres.test.mjs",
-    "api-report": "node ../../tools/standalone-api-report.mjs"
+    "api-report": "node ../../tools/standalone-api-report.mjs",
+    "typecheck": "tsc --noEmit --customConditions source"
   },
   "dependencies": {
     "@makerkit/stack-kit": "workspace:^"

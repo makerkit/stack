@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -9,12 +8,10 @@ import {
   quoteIdent,
   withClient,
 } from "@makerkit/booking-testing/integration";
-import { beforeAll, describe, expect, inject, it } from "vite-plus/test";
+import { describe, expect, inject, it } from "vite-plus/test";
 import { checkSchema } from "../helpers/session.ts";
-import { assertPackageBuilt } from "../helpers/built-package.ts";
+import { cli } from "../helpers/package-entries.ts";
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
-const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
 function execute(argv: string[], env: NodeJS.ProcessEnv, status = 0) {
   const scratch = mkdtempSync(resolve(tmpdir(), "booking-cli-integration-"));
   const output = resolve(scratch, "stdout");
@@ -36,9 +33,6 @@ function execute(argv: string[], env: NodeJS.ProcessEnv, status = 0) {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
-beforeAll(() => {
-  assertPackageBuilt(root);
-});
 
 describe("packaged CLI on PostgreSQL 14/16/18", () => {
   it.each([false, true])(

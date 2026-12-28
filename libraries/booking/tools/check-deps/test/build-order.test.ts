@@ -24,11 +24,18 @@ describe("build before cross-package type resolution (DEC013)", () => {
   });
 
   const workflow = yaml.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"));
+  it("tests source before building and the packaged CLI after building", () => {
+    const commands = workflow.jobs.unit!.steps.map((step) => step.run);
+    const build = commands.indexOf("vp run -r build");
+    expect(commands.slice(0, build)).toContain("vp run -r test:unit");
+    expect(commands.slice(build + 1)).toContain("vp run -r test:unit:built");
+  });
+
   for (const [name, job] of Object.entries(workflow.jobs)) {
     const commands = job.steps.map((step) => step.run ?? "");
     const needsBuild = commands
       .map((command, index) => ({ command, index }))
-      .filter(({ command }) => /\bvp check\b|\btest:(?:unit|integration)\b/.test(command));
+      .filter(({ command }) => /\bvp check\b|\btest:(?:unit:built|integration)\b/.test(command));
 
     for (const { command, index } of needsBuild) {
       it(`builds before ${command} in CI job ${name}`, () => {

@@ -16,18 +16,35 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./authoring": {
+      "source": "./src/authoring.ts",
       "types": "./dist/authoring.d.mts",
       "default": "./dist/authoring.mjs"
     },
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./authoring": {
+        "types": "./dist/authoring.d.mts",
+        "default": "./dist/authoring.mjs"
+      },
+      "./package.json": "./package.json"
+    },
     "access": "public",
     "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit --customConditions source",
+    "test:unit": "vp test run --config ../../../../tools/vitest.source.ts"
   },
   "dependencies": {
     "@makerkit/forms": "workspace:^",

@@ -17,33 +17,62 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./postgres": {
+      "source": "./src/postgres.ts",
       "types": "./dist/postgres.d.mts",
       "default": "./dist/postgres.mjs"
     },
     "./r2": {
+      "source": "./src/r2.ts",
       "types": "./dist/r2.d.mts",
       "default": "./dist/r2.mjs"
     },
     "./browser": {
+      "source": "./src/browser.ts",
       "types": "./dist/browser.d.mts",
       "default": "./dist/browser.mjs"
     },
     "./testing": {
+      "source": "./src/testing.ts",
       "types": "./dist/testing.d.mts",
       "default": "./dist/testing.mjs"
     },
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./postgres": {
+        "types": "./dist/postgres.d.mts",
+        "default": "./dist/postgres.mjs"
+      },
+      "./r2": {
+        "types": "./dist/r2.d.mts",
+        "default": "./dist/r2.mjs"
+      },
+      "./browser": {
+        "types": "./dist/browser.d.mts",
+        "default": "./dist/browser.mjs"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "./package.json": "./package.json"
+    },
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "test:unit": "vp test run --project unit"
+    "test:unit": "vp test run --config ../../../../tools/vitest.source.ts --project unit",
+    "typecheck": "tsc --noEmit --customConditions source"
   },
   "dependencies": {
     "@makerkit/stack-kit": "workspace:^",

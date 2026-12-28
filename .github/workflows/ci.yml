@@ -28,6 +28,8 @@ jobs:
           cache: true
           run-install: false
       - run: vp install --frozen-lockfile
+      - run: node --conditions=source tools/test-source-exports.mjs --all
+      - run: vp run -r typecheck
       - run: vp run -r build
       - run: vp check
       - run: node tools/package-policy.mjs
@@ -58,8 +60,10 @@ jobs:
           cache: true
           run-install: false
       - run: vp install --frozen-lockfile
-      - run: vp run -r build
+      # Exercise linked TypeScript packages before any build can mask a missing entry.
       - run: vp run -r test:unit
+      - run: vp run -r build
+      - run: vp run -r test:unit:built
       - run: vp run --filter @makerkit/booking-core test:tz
 
   integration:

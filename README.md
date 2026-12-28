@@ -154,6 +154,42 @@ server for tests that need concurrent connections.
 
 </details>
 
+## Using TypeScript source in a workspace
+
+When you link Stack packages into a monorepo, you can import them without building.
+Keep their workspace dependencies linked too. In the consuming TypeScript project,
+use NodeNext or bundler resolution and enable the `source` condition. Source files
+inherit the host’s compiler options. Booking relies on `exactOptionalPropertyTypes`.
+This example lets a bundler emit JavaScript while TypeScript checks types.
+
+```json
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "customConditions": ["source"],
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "lib": ["ES2024", "DOM"]
+  }
+}
+```
+
+Add `source` to the bundler's existing resolution conditions. In Vite, include it
+in `resolve.conditions` for the client and `ssr.resolve.conditions` for the server.
+For Node processes, use `node --conditions=source`. From a workspace that depends on
+`@makerkit/booking-postgres`, run the linked CLI with
+`NODE_OPTIONS=--conditions=source pnpm exec makerkit-booking sql`.
+
+Each library package exposes `pnpm run typecheck` and `pnpm run test:unit` without
+a build. Packages with only integration or shared suites check their source exports
+locally. The Workflows workspace runs its shared unit suite. Use the repository's
+development dependencies, including TypeScript and Vite+, when running these checks.
+
+The npm packages still use compiled JavaScript, declarations and the built CLI.
+The `source` condition is available only in a checkout.
+
 ## Development
 
 After installing dependencies, run `pnpm ready` from the repository root. It builds
@@ -164,7 +200,7 @@ packed packages in isolated consumer projects.
 | Command                   | What it checks                                                                                           |
 | ------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `pnpm check`              | Formatting, lint, types, package policy, CI coverage, and shared conventions.                            |
-| `pnpm test`               | Unit tests across the workspace.                                                                         |
+| `pnpm test`               | Source unit tests and built Booking and Forms suites.                                                    |
 | `pnpm check:snippets`     | TypeScript examples in library READMEs and Forms recipes.                                                |
 | `pnpm test:consumer`      | Packed Files, Imports, Bulk Operations, and Limits packages in fresh projects. Not part of `pnpm ready`. |
 | `pnpm api-report --check` | Public declarations against the checked-in API reports.                                                  |

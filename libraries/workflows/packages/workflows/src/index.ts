@@ -722,7 +722,7 @@ export function createWorkflows<C>(options: Options<C>) {
           const result = await Promise.race([spec.execute(args), timeout]);
           return spec.destinations && !result.output ? { ...result, output: input } : result;
         } finally {
-          clearTimeout(timer);
+          if (timer !== undefined) clearTimeout(timer);
         }
       };
       const complete = async (db: Session, external?: Result) => {

@@ -16,18 +16,28 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./package.json": "./package.json"
+    },
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "test:integration": "vp test run test/postgres.test.ts",
-    "test:load": "vp test run test/postgres-load.test.ts"
+    "test:load": "vp test run test/postgres-load.test.ts",
+    "typecheck": "tsc --noEmit --customConditions source",
+    "test:unit": "node --conditions=source ../../../../tools/test-source-exports.mjs"
   },
   "dependencies": {
     "@makerkit/forms": "workspace:^",

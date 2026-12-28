@@ -58,6 +58,15 @@ void test("a release refuses missing runtime, declaration or CLI files", () => {
   checkEntrypoints(manifest, new Set(entries));
 });
 
+void test("a packed release cannot expose workspace sources even if the files are present", () => {
+  const files = new Set(["package/src/index.ts", "package/src/cli.ts"]);
+  const name = "@makerkit/example";
+  const exports = { ".": { source: "./src/index.ts" } };
+  const bin = { example: "src/cli.ts" };
+  assert.throws(() => checkEntrypoints({ name, exports }, files), /workspace source/);
+  assert.throws(() => checkEntrypoints({ name, bin }, files), /workspace source/);
+});
+
 void test("packed releases refuse unresolved workspace or catalog dependency versions", () => {
   for (const group of [
     "dependencies",

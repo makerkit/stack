@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "api-report": "node tools/reports.mjs",
-    "test:unit": "vp test run --project unit",
+    "test:unit": "vp test run --config ../../tools/vitest.source.ts --project unit",
     "test:postgres": "vp test run --project postgres",
     "test:runtime": "node test/runtime.mjs"
   },
