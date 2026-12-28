@@ -160,9 +160,8 @@ When you link Stack packages into a monorepo, you can import them without buildi
 Keep their workspace dependencies linked too. In the consuming TypeScript project,
 use NodeNext or bundler resolution and enable the `source` condition. Source files
 inherit the host’s compiler options. Booking relies on `exactOptionalPropertyTypes`.
-For a Node.js host using Booking Postgres, install `@types/node` and include
-`"node"` in `types` so TypeScript recognizes `Buffer`. This example lets a
-bundler emit JavaScript while TypeScript checks types.
+This example lets a bundler emit JavaScript while TypeScript checks the linked
+libraries without ambient Node types.
 
 <!-- source-consumer-tsconfig -->
 
@@ -176,15 +175,16 @@ bundler emit JavaScript while TypeScript checks types.
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "lib": ["ES2024", "DOM"],
-    "types": ["node"]
+    "types": []
   }
 }
 ```
 
-For a browser-only project, omit the Node types and import browser-compatible
-entries. If you use Drizzle or PGlite, follow the driver's TypeScript setup.
-Stack uses `skipLibCheck` for third-party declarations. TypeScript still checks
-the linked source files with that option enabled.
+Use the types for your runtime. For Cloudflare Workers, set `lib` to
+`["ES2024"]` and include types from Wrangler or `@cloudflare/workers-types`.
+If you use Drizzle or PGlite, follow the driver's TypeScript setup. Stack uses
+`skipLibCheck` for third-party declarations. TypeScript still checks linked
+source files with that option enabled.
 
 Add `source` to the bundler's existing resolution conditions. In Vite, include it
 in `resolve.conditions` for the client and `ssr.resolve.conditions` for the server.
