@@ -75,7 +75,7 @@ export default defineConfig({
           "vp pack src/slots/generate-slots.ts --no-config --format esm --platform neutral --deps.never-bundle temporal-polyfill --out-dir dist/slot-bench && TZ=UTC vp test bench --run --project 'unit (bench)' test/slots/generate-slots.bench.ts --coverage.enabled=false --reporter verbose",
         cache: false,
       },
-      "test:unit": {
+      "test:unit:built": {
         command: "TZ=UTC vp test run --project unit --coverage",
         // TZ is a tracked cache env (Vite Task treats it as untracked by default).
         cache: { env: ["TZ", "FC_NUM_RUNS", "FC_SEED"] },

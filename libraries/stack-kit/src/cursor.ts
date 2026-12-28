@@ -4,7 +4,7 @@ import type { JsonObject } from "./errors.ts";
 export const maxCursorLength = 4096;
 
 const base64Url = /^[A-Za-z0-9_-]+$/;
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 const utf8Encoder = new TextEncoder();
 
 function toBase64Url(bytes: Uint8Array): string {

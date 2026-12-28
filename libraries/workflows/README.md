@@ -154,7 +154,16 @@ reviewer → decision transaction → signal + wake work → provider event
 
 ## Run the repository examples
 
-From Stack run `pnpm build`, then change to `libraries/workflows`. Run `pnpm test:unit`, `pnpm test:runtime` and `node tools/benchmark.mjs`. Give `pnpm test:postgres` a disposable `STACK_TEST_DATABASE_URL` with schema creation rights. It uses independent sessions, creates a random schema and drops that schema on exit. Without that variable the database suite skips locally and fails in CI. Runtime tests use Miniflare with an internal service binding. Nothing is deployed.
+Run `pnpm test:unit` in `libraries/workflows` to exercise the shared unit suite
+against [linked TypeScript source](../../README.md#using-typescript-source-in-a-workspace)
+without a build. Each individual Workflows package also exposes `pnpm typecheck`
+and checks its export paths with `pnpm test:unit`.
+
+For the compiled libraries, run `pnpm build` at the Stack root, then change to
+`libraries/workflows` and run `pnpm test:unit:built`, `pnpm test:runtime` and
+`node tools/benchmark.mjs`.
+
+Give `pnpm test:postgres` a disposable `STACK_TEST_DATABASE_URL` with schema creation rights. It uses independent sessions, creates a random schema and drops that schema on exit. Without that variable the database suite skips locally and fails in CI. Runtime tests use Miniflare with an internal service binding. Nothing is deployed.
 
 ## API reference
 

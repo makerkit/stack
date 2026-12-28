@@ -12,12 +12,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 import { parseArgs } from "../src/cli/args.ts";
 import { exportDrizzleKit } from "../src/cli/export-drizzle-kit.ts";
 import { migrationSql } from "./helpers/session.ts";
-import { assertPackageBuilt } from "./helpers/built-package.ts";
+import { cli } from "./helpers/package-entries.ts";
 
 let scratch: string;
 let output: string;
@@ -235,31 +234,22 @@ describe("Drizzle custom migration export (DEC005: file contract, no drizzle-kit
   });
 });
 
-const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 let cliScratch: string;
 beforeAll(async () => {
-  assertPackageBuilt(packageRoot);
   cliScratch = await mkdtemp(join(await realpath(tmpdir()), "booking-export-cli-"));
 }, 30_000);
 afterAll(async () => {
   if (cliScratch) await rm(cliScratch, { recursive: true, force: true });
 });
 
-it("exports through the built CLI without pg, a connection, or shell interpretation", async () => {
+it("exports through the CLI without pg, a connection, or shell interpretation", async () => {
   const destination = join(cliScratch, "spaces; $(touch forbidden)");
   const out = openSync(join(cliScratch, "stdout"), "w");
   const err = openSync(join(cliScratch, "stderr"), "w");
   try {
     const result = spawnSync(
       process.execPath,
-      [
-        join(packageRoot, "dist/cli.mjs"),
-        "export",
-        "--drizzle-kit",
-        destination,
-        "--schema",
-        "CLI_Custom",
-      ],
+      [cli, "export", "--drizzle-kit", destination, "--schema", "CLI_Custom"],
       {
         stdio: ["ignore", out, err],
         env: { ...process.env, DATABASE_URL: "private-invalid" },

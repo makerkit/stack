@@ -9,7 +9,11 @@ import { releaseOrder } from "./release-order.mjs";
 export function checkEntrypoints(manifest, files) {
   function check(target) {
     if (typeof target === "string") {
-      if (!files.has("package/" + target.replace(/^\.\//, ""))) {
+      const path = target.replace(/^\.\//, "");
+      if (path.startsWith("src/")) {
+        throw new Error(manifest.name + " exposes workspace source " + target);
+      }
+      if (!files.has("package/" + path)) {
         throw new Error(manifest.name + " is missing " + target + ". Run pnpm build first.");
       }
       return;

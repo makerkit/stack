@@ -1,5 +1,6 @@
 import { BookingError } from "@makerkit/booking";
 import { parseInstant } from "@makerkit/booking/adapter";
+import { encodeCursor as encodePosition } from "@makerkit/stack-kit";
 
 /** Collections with stable root-row keyset ordering. */
 export type CursorCollection = "resources" | "schedules" | "bookingTypes" | "bookings";
@@ -86,16 +87,13 @@ export function validateLimit(limit: number): number {
 
 /** Encodes a versioned UTF-8 JSON payload as canonical, unpadded base64url. */
 export function encodeCursor(context: CursorContext, after: CursorAfter): string {
-  const encoded = Buffer.from(
-    JSON.stringify({
-      v: 1,
-      collection: context.collection,
-      tenantId: context.tenantId,
-      filters: normalizeCursorFilters(context.filters),
-      after: afterValue(after, context.collection),
-    }),
-    "utf8",
-  ).toString("base64url");
+  const encoded = encodePosition({
+    v: 1,
+    collection: context.collection,
+    tenantId: context.tenantId,
+    filters: normalizeCursorFilters(context.filters),
+    after: afterValue(after, context.collection),
+  });
   if (encoded.length > MAX_CURSOR_LENGTH) return invalid("invalid_cursor");
   return encoded;
 }
@@ -108,21 +106,21 @@ function parseCursorPayload(cursor: string): unknown {
     cursor.length > MAX_CURSOR_LENGTH ||
     !BASE64URL_PATTERN.test(cursor)
   ) {
-    return invalid("invalid_cursor");
+    return null;
   }
 
-  // Buffer ignores non-canonical trailing bits; require the exact encoding we would emit.
-  const bytes = Buffer.from(cursor, "base64url");
-  if (bytes.toString("base64url") !== cursor) return invalid("invalid_cursor");
-
-  // Buffer replaces malformed UTF-8; require a lossless round trip.
-  const json = bytes.toString("utf8");
-  if (!Buffer.from(json, "utf8").equals(bytes)) return invalid("invalid_cursor");
-
+  // Booking accepts longer cursors than Stack Kit and requires canonical trailing bits.
   try {
-    return JSON.parse(json);
+    const base64 = cursor.replaceAll("-", "+").replaceAll("_", "/");
+    const binary = atob(base64);
+    if (btoa(binary).replace(/=+$/, "") !== base64) return null;
+
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    // Preserve any leading BOM so JSON.parse rejects it, as it did for the original format.
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    return JSON.parse(decoder.decode(bytes));
   } catch {
-    return invalid("invalid_cursor");
+    return null;
   }
 }
 

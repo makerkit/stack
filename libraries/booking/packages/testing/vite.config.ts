@@ -19,7 +19,7 @@ export default defineConfig({
         cache: { env: ["CI"] },
         dependsOn: [{ task: "build", from: "dependencies" }],
       },
-      "test:unit": {
+      "test:unit:built": {
         command: "TZ=UTC vp test run --project unit",
         // TZ is a tracked cache env (Vite Task treats it as untracked by default).
         cache: { env: ["TZ"] },

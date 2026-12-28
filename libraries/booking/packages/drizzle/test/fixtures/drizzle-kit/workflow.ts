@@ -1,3 +1,4 @@
+import manifest from "@makerkit/booking-postgres/package.json" with { type: "json" };
 import { execFile } from "node:child_process";
 import {
   copyFile,
@@ -22,7 +23,8 @@ const fixtureDirectory = dirname(fileURLToPath(import.meta.url));
 const packageDirectory = fileURLToPath(new URL("../../../", import.meta.url));
 const kitCli = join(dirname(require.resolve("drizzle-kit")), "bin.cjs");
 const postgresPackage = dirname(require.resolve("@makerkit/booking-postgres/package.json"));
-const bookingCli = join(postgresPackage, "dist/cli.mjs");
+const bin = process.env.STACK_TEST_SOURCE === "1" ? manifest.bin : manifest.publishConfig.bin;
+const bookingCli = join(postgresPackage, bin["makerkit-booking"]);
 
 /** Temporary application workspace with real CLI execution and automatic cleanup. */
 export interface Workflow {

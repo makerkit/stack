@@ -27,7 +27,7 @@ export default defineConfig({
         command: "vp pack",
         cache: { env: ["CI"] },
       },
-      "test:unit": { command: "vp test run --project unit --coverage" },
+      "test:unit:built": { command: "vp test run --project unit --coverage" },
       "test:integration": {
         command: "vp test run --project integration",
         cache: false,

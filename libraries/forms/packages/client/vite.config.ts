@@ -8,7 +8,7 @@ export default defineConfig({
         cache: { env: ["CI"] },
         dependsOn: [{ task: "build", from: "dependencies" }],
       },
-      "test:unit": {
+      "test:unit:built": {
         command: "vp test run",
         dependsOn: [{ task: "build", from: "dependencies" }],
       },

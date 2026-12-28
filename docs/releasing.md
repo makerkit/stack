@@ -7,7 +7,9 @@ maintenance tools stay private.
 
 ## Prepare versions
 
-1. Review pending changesets with `pnpm exec changeset status --verbose` on the feature branch.
+1. Review the feature branch’s changesets with `pnpm exec changeset status --since=origin/main --verbose`.
+   Record the change under **Unreleased** in the [Stack changelog](../CHANGELOG.md).
+   Pending changesets on main can raise the final bump for the same package.
 2. On the release branch, run `pnpm exec changeset version` and `pnpm install`. Review the
    manifest changes, lockfile and changelogs. If the repository enables
    `STACK_CHANGESETS_REQUIRED`, add an empty changeset with `pnpm exec changeset --empty`
@@ -35,18 +37,21 @@ pnpm test:consumer
 pnpm --filter @makerkit/entitlements run test:consumer
 ```
 
-Booking 1.1.0 already includes its version changes. Skip the version step for this
-release. Selecting the service previews all six Booking archives.
+For example, selecting the service previews all six Booking archives at the
+versions in the current checkout.
 
 ```sh
-export STACK_RELEASE='@makerkit/booking@1.1.0'
-node tools/publish-release.mjs --dry-run
+node tools/publish-release.mjs --dry-run @makerkit/booking
 ```
 
-For later releases replace the list with the reviewed package versions. Check the
-printed release order before uploading. A preview without `STACK_RELEASE` packs every
-public package. Live staging and publication require an explicit selection.
+Check the printed release order before uploading. A preview without package
+arguments or `STACK_RELEASE` packs every public package. Live staging and publication require an explicit selection.
 Use `pnpm release:pack` to build just the selected archives in `dist/release`.
+
+Workspace manifests put `source` first in each library export. Keep the compiled
+`types` and `default` targets in `publishConfig.exports` and the compiled Booking
+command in `publishConfig.bin`. pnpm applies those overrides when packing.
+`pnpm check:pack` verifies the archives and rejects entry points into `src/`.
 
 The pack checks reject unresolved workspace and catalog specifiers. Before a live
 upload, the publisher installs the exact selected archives together in a fresh npm

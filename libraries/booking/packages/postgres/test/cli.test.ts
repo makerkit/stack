@@ -4,12 +4,12 @@ import { closeSync, openSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { parseArgs } from "../src/cli/args.ts";
 import { migrateCommand } from "../src/cli/migrate.ts";
 import { migrationSql } from "./helpers/session.ts";
-import { assertPackageBuilt } from "./helpers/built-package.ts";
+import { cli, root, runtime } from "./helpers/package-entries.ts";
 
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
@@ -31,11 +31,8 @@ vi.mock("@makerkit/stack-kit/sql", async (importOriginal) => ({
   migrate: mocks.migrate,
 }));
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const cli = resolve(root, "dist/cli.mjs");
 let scratch: string;
 beforeAll(async () => {
-  assertPackageBuilt(root);
   scratch = await mkdtemp(resolve(tmpdir(), "booking-cli-"));
 }, 30_000);
 afterAll(async () => {
@@ -170,7 +167,7 @@ describe("CLI session ownership", () => {
   );
 });
 
-describe("packaged CLI", () => {
+describe("CLI entry", () => {
   it("ships an executable entry and emits exactly the canonical SQL without a connection", async () => {
     expect(await readFile(cli, "utf8")).toMatch(/^#!\/usr\/bin\/env node\n/);
     const result = run(["sql", "--schema", "Custom_Case"], {
@@ -180,9 +177,9 @@ describe("packaged CLI", () => {
     expect(result.stderr).toBe("");
     expect(result.stdout).toBe(await migrationSql("Custom_Case"));
     const pkg = JSON.parse(await readFile(resolve(root, "package.json"), "utf8")) as {
-      bin: Record<string, string>;
+      publishConfig: { bin: Record<string, string> };
     };
-    expect(pkg.bin["makerkit-booking"]).toBe("./dist/cli.mjs");
+    expect(pkg.publishConfig.bin["makerkit-booking"]).toBe("./dist/cli.mjs");
   });
   it.each([
     ["unknown-secret"],
@@ -238,7 +235,7 @@ describe("packaged CLI", () => {
         if (specifier.startsWith(".")) await visit(resolve(dirname(file), specifier));
       }
     }
-    await visit(resolve(root, "dist/index.mjs"));
+    await visit(runtime);
     expect(visited.has(cli)).toBe(false);
   });
 });

@@ -17,47 +17,92 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./sql": {
+      "source": "./src/sql/index.ts",
       "types": "./dist/sql.d.mts",
       "default": "./dist/sql.mjs"
     },
     "./sql/pg": {
+      "source": "./src/sql/pg.ts",
       "types": "./dist/sql/pg.d.mts",
       "default": "./dist/sql/pg.mjs"
     },
     "./sql/postgres-js": {
+      "source": "./src/sql/postgres-js.ts",
       "types": "./dist/sql/postgres-js.d.mts",
       "default": "./dist/sql/postgres-js.mjs"
     },
     "./sql/pglite": {
+      "source": "./src/sql/pglite.ts",
       "types": "./dist/sql/pglite.d.mts",
       "default": "./dist/sql/pglite.mjs"
     },
     "./sql/drizzle": {
+      "source": "./src/sql/drizzle.ts",
       "types": "./dist/sql/drizzle.d.mts",
       "default": "./dist/sql/drizzle.mjs"
     },
     "./testing": {
+      "source": "./src/testing.ts",
       "types": "./dist/testing.d.mts",
       "default": "./dist/testing.mjs"
     },
     "./testing/clock": {
+      "source": "./src/testing/clock.ts",
       "types": "./dist/testing/clock.d.mts",
       "default": "./dist/testing/clock.mjs"
     },
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./sql": {
+        "types": "./dist/sql.d.mts",
+        "default": "./dist/sql.mjs"
+      },
+      "./sql/pg": {
+        "types": "./dist/sql/pg.d.mts",
+        "default": "./dist/sql/pg.mjs"
+      },
+      "./sql/postgres-js": {
+        "types": "./dist/sql/postgres-js.d.mts",
+        "default": "./dist/sql/postgres-js.mjs"
+      },
+      "./sql/pglite": {
+        "types": "./dist/sql/pglite.d.mts",
+        "default": "./dist/sql/pglite.mjs"
+      },
+      "./sql/drizzle": {
+        "types": "./dist/sql/drizzle.d.mts",
+        "default": "./dist/sql/drizzle.mjs"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "./testing/clock": {
+        "types": "./dist/testing/clock.d.mts",
+        "default": "./dist/testing/clock.mjs"
+      },
+      "./package.json": "./package.json"
+    },
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "test:unit": "vp test run --project unit",
+    "test:unit": "vp test run --config ../../tools/vitest.source.ts --project unit",
+    "test:unit:built": "vp test run --project unit",
     "test:postgres": "vp test run --project postgres",
-    "api-report": "node ../../tools/standalone-api-report.mjs"
+    "api-report": "node ../../tools/standalone-api-report.mjs",
+    "typecheck": "tsc --noEmit --customConditions source"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",

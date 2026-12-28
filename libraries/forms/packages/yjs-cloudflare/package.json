@@ -16,22 +16,37 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./package.json": "./package.json",
     "./client": {
+      "source": "./src/client.ts",
       "types": "./dist/client.d.mts",
       "default": "./dist/client.mjs"
     }
   },
   "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./package.json": "./package.json",
+      "./client": {
+        "types": "./dist/client.d.mts",
+        "default": "./dist/client.mjs"
+      }
+    },
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "test:runtime": "node test/room-smoke.mjs",
-    "test:publish": "node test/publish-smoke.mjs"
+    "test:publish": "node test/publish-smoke.mjs",
+    "typecheck": "tsc --noEmit --customConditions source",
+    "test:unit": "node --conditions=source ../../../../tools/test-source-exports.mjs"
   },
   "dependencies": {
     "@makerkit/forms-core": "workspace:^",

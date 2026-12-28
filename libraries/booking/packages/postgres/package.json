@@ -10,7 +10,7 @@
     "directory": "libraries/booking/packages/postgres"
   },
   "bin": {
-    "makerkit-booking": "./dist/cli.mjs"
+    "makerkit-booking": "./src/cli.ts"
   },
   "files": [
     "dist"
@@ -19,18 +19,38 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./testing": {
+      "source": "./src/testing.ts",
       "types": "./dist/testing.d.mts",
       "default": "./dist/testing.mjs"
     },
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "bin": {
+      "makerkit-booking": "./dist/cli.mjs"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "./package.json": "./package.json"
+    },
     "access": "public",
     "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit --customConditions source",
+    "test:unit": "TZ=UTC vp test run --config ../../../../tools/vitest.source.ts --project unit"
   },
   "dependencies": {
     "@makerkit/stack-kit": "workspace:^",

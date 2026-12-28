@@ -7,11 +7,11 @@
   "scripts": {
     "prepare": "vp config --no-agent",
     "build": "vp run -r build",
-    "check": "vp check && node tools/package-policy.mjs && node tools/ci-coverage.mjs && node tools/conventions.mjs",
+    "check": "node --conditions=source tools/test-source-exports.mjs --all && vp check && node tools/package-policy.mjs && node tools/ci-coverage.mjs && node tools/conventions.mjs",
     "check:snippets": "node tools/check-readme-snippets.mjs",
     "check:pack": "node tools/check-pack.mjs",
     "test:tools": "node --test tools/test/check-readme-snippets.test.mjs tools/test/ci-coverage.test.mjs tools/test/workflow-yaml.test.mjs tools/test/distribution.test.mjs tools/test/release-versions.test.mjs",
-    "test": "vp run -r test:unit",
+    "test": "vp run -r test:unit && vp run -r test:unit:built",
     "ready": "pnpm build && pnpm check && pnpm check:snippets && pnpm check-deps && pnpm test && pnpm test:tools && pnpm api-report --check && pnpm check:pack",
     "api-report": "node tools/library-checks.mjs api-report",
     "check-deps": "vpx libraries/booking/tools/check-deps/src/cli.ts && vpx libraries/forms/tools/check-deps/src/cli.ts",

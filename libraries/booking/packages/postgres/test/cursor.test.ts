@@ -46,6 +46,30 @@ describe("versioned opaque cursors", () => {
     },
   );
 
+  it("preserves the original base64url format through the 16 KiB limit", () => {
+    const overhead = Buffer.byteLength(JSON.stringify({ ...payload, after: { id: "" } }));
+    const longest = { id: "x".repeat(12 * 1024 - overhead) };
+    expect(token({ ...payload, after: longest })).toHaveLength(16 * 1024);
+    for (const after of [payload.after, longest]) {
+      const original = token({ ...payload, after });
+      expect(encodeCursor(context, after)).toBe(original);
+      expect(decodeCursor(original, context)).toEqual(after);
+    }
+  });
+
+  it("rejects non-canonical trailing bits, a leading BOM and malformed UTF-8 inside JSON", () => {
+    const canonical = token(payload);
+    // This payload ends in a one-byte group. Changing the low bit preserves the decoded bytes.
+    const alternate = canonical.slice(0, -1) + "R";
+    expect(Buffer.from(alternate, "base64url").toString("base64url")).toBe(canonical);
+    invalid(() => decodeCursor(alternate, context));
+    const json = JSON.stringify(payload);
+    invalid(() => decodeCursor(Buffer.from("\uFEFF" + json).toString("base64url"), context));
+    const malformed = Buffer.from(json);
+    malformed[malformed.indexOf("room-")] = 0xff;
+    invalid(() => decodeCursor(malformed.toString("base64url"), context));
+  });
+
   it("normalizes filter key order and offset range instants", () => {
     const ctx: CursorContext = {
       ...context,

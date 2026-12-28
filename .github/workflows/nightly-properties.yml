@@ -27,12 +27,12 @@ jobs:
           run-install: false
       - run: vp install --frozen-lockfile
       - run: vp run -r build
-      - run: vp run --no-cache --filter @makerkit/booking-core test:unit
+      - run: vp run --no-cache --filter @makerkit/booking-core test:unit:built
         env:
           FC_NUM_RUNS: "20000"
       - run: vp run --no-cache --filter @makerkit/booking-core test:tz
         env:
           FC_NUM_RUNS: "20000"
-      - run: vp run --no-cache --filter @makerkit/booking test:unit
+      - run: vp run --no-cache --filter @makerkit/booking test:unit:built
         env:
           FC_NUM_RUNS: "20000"
