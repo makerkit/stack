@@ -52,7 +52,7 @@ export async function createIdempotency(
   const normalized = { ...request };
   if (expectedVersion !== undefined) normalized.expectedVersion = expectedVersion;
 
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", canonicalJsonBytes(normalized));
+  const digest = await crypto.subtle.digest("SHA-256", canonicalJsonBytes(normalized));
   const requestHash = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");

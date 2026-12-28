@@ -26,6 +26,6 @@ export async function resourceFilter(ids: string[]) {
   if (ids.length === 1) return { resourceId: ids[0]! };
   // Keep a page of long identifiers within the cursor size limit.
   const bytes = new TextEncoder().encode(JSON.stringify(ids));
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
   return { resourceIds: Array.from(new Uint8Array(digest)).join(".") };
 }

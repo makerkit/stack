@@ -66,26 +66,40 @@ if (all) {
           "export { mapFields, postgresAdapter, memoryAdapter };",
         ].join("\n"),
       );
-      const result = spawnSync(
-        resolve("node_modules/.bin/tsc"),
-        ["-p", host, "--pretty", "false", "--listFiles"],
-        { encoding: "utf8" },
-      );
-      if (result.error) throw result.error;
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      const files = new Set(
-        result.stdout
-          .trim()
-          .split(/\r?\n/)
-          .map((file) => resolve(file)),
-      );
-      for (const path of [
-        "workflows/packages/core/src/index.ts",
-        "booking/packages/postgres/src/index.ts",
-        "booking/packages/booking/src/memory.ts",
-      ]) {
-        assert.ok(files.has(resolve("libraries", path)), path);
+      function checkHost(...options) {
+        const result = spawnSync(
+          resolve("node_modules/.bin/tsc"),
+          ["-p", host, "--pretty", "false", "--listFiles", ...options],
+          { encoding: "utf8" },
+        );
+        if (result.error) throw result.error;
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        const files = new Set(
+          result.stdout
+            .trim()
+            .split(/\r?\n/)
+            .map((file) => resolve(file)),
+        );
+        for (const path of [
+          "workflows/packages/core/src/index.ts",
+          "booking/packages/postgres/src/index.ts",
+          "booking/packages/booking/src/memory.ts",
+        ]) {
+          assert.ok(files.has(resolve("libraries", path)), path);
+        }
       }
+
+      checkHost();
+      // Workers supply their own web APIs, including TextEncoder and Web Crypto.
+      const workers = createRequire(
+        resolve("libraries/workflows/packages/cloudflare/package.json"),
+      );
+      checkHost(
+        "--lib",
+        "ES2024",
+        "--types",
+        workers.resolve("@cloudflare/workers-types/index.d.ts"),
+      );
     } finally {
       rmSync(host, { recursive: true, force: true });
     }

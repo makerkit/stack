@@ -8,7 +8,7 @@ type Task = { value: JsonValue } | { text: string };
  * JSON string/number escaping follows JSON.stringify, including negative zero.
  * Callers must validate JSON first so getters and arbitrary serializers never run.
  */
-export function canonicalJsonBytes(value: JsonValue): Uint8Array<ArrayBuffer> {
+export function canonicalJsonBytes(value: JsonValue) {
   const chunks: string[] = [];
   const tasks: Task[] = [{ value }];
 
