@@ -1,4 +1,6 @@
 packages:
+  - libraries/workflows
+  - libraries/workflows/packages/*
   - libraries/booking/packages/*
   - libraries/booking/tools/*
   - libraries/booking/examples/*

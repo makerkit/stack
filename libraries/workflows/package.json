@@ -1,0 +1,38 @@
+{
+  "name": "@makerkit/workflows-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "api-report": "node tools/reports.mjs",
+    "test:unit": "vp test run --project unit",
+    "test:postgres": "vp test run --project postgres",
+    "test:runtime": "node test/runtime.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@electric-sql/pglite": "catalog:",
+    "@makerkit/approvals": "workspace:^",
+    "@makerkit/booking": "workspace:^",
+    "@makerkit/conversations": "workspace:^",
+    "@makerkit/entitlements": "workspace:^",
+    "@makerkit/forms": "workspace:^",
+    "@makerkit/forms-postgres": "workspace:^",
+    "@makerkit/imports": "workspace:^",
+    "@makerkit/limits": "workspace:^",
+    "@makerkit/notifications": "workspace:^",
+    "@makerkit/shared-inbox": "workspace:^",
+    "@makerkit/stack-kit": "workspace:^",
+    "@makerkit/usage-metering": "workspace:^",
+    "@makerkit/workflows": "workspace:^",
+    "@makerkit/workflows-cloudflare": "workspace:^",
+    "@makerkit/workflows-core": "workspace:^",
+    "@makerkit/workflows-drizzle": "workspace:^",
+    "@makerkit/workflows-postgres": "workspace:^",
+    "@makerkit/workflows-testing": "workspace:^",
+    "@types/pg": "catalog:",
+    "drizzle-orm": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "pg": "catalog:"
+  }
+}

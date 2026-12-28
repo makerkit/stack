@@ -1,5 +1,10 @@
 # MakerKit Stack changelog
 
+## Unreleased
+
+- **[Workflows](libraries/workflows/README.md)** lets customers publish automation rules without redeploying the application. New events use the active version. In-flight runs keep their original graph, and replaying an event returns its existing run IDs. Register permitted actions on the server and apply [migration 1](libraries/workflows/packages/postgres/README.md) before accepting events.
+- **Execution and recovery.** Use the local driver or the optional Cloudflare interpreter. Persist approval decisions and signals in one transaction, inspect attempts and [recover interrupted work](libraries/workflows/docs/operations.md). Remote effects need a stable idempotency key. The engine stops for review when an unsafe effect has an unknown outcome.
+
 ## Booking 1.1.0
 
 - **Historical appointments.** Name the actual round-robin host with `resourceId` to keep the next turn unchanged. Use a transactional executor. Series moves reject scheduling overrides on retries.
