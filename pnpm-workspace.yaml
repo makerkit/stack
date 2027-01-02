@@ -17,6 +17,7 @@ packages:
   - libraries/limits
   - libraries/notifications
   - libraries/messaging
+  - libraries/views
   - libraries/entitlements
   - libraries/public-intake
   - libraries/integrations
