@@ -19,6 +19,7 @@ Node.js 24.11 or later in the 24.x line and the pnpm version in the root manifes
 pnpm install --frozen-lockfile
 pnpm exec vp run --filter '@makerkit/reporting...' build
 node libraries/reporting/examples/pipeline.ts
+node libraries/reporting/examples/trials.ts
 ```
 
 The [pipeline example](examples/pipeline.ts) checks the monthly results and
@@ -33,7 +34,7 @@ pnpm --dir libraries/reporting pack --pack-destination "$packages"
 ```
 
 In the same shell, switch to the app's package directory and run
-`npm install "$packages"/*.tgz`. There are no migrations or generated clients.
+`npm install "$packages"/*.tgz`. Only the optional PostgreSQL rollup store requires a migration.
 
 ## Chart a support team's response time
 
@@ -160,5 +161,116 @@ selection. Use one database snapshot when totals and rows must agree.
 Use `isReportingError(error, "TOO_MANY_BUCKETS")` to offer a coarser bucket.
 `INVALID_INPUT` identifies malformed input with a path and reason.
 `NUMERIC_OVERFLOW` indicates a value, total or sample count outside the
-supported number range. The functions are deterministic and accept explicit
-dates. They have no scheduler, database adapter, clock or testing service.
+supported number range. The pure calendar and series functions accept explicit dates. The application owns scheduling.
+
+## Query an authorized PostgreSQL source
+
+The [trial conversion example](examples/trials.ts) computes a rate for one
+acquisition channel, lists the contributing trials and saves an incremental
+rollup. Run it locally with the workspace's PGlite dev dependency.
+
+```ts
+import { createPostgresReport } from "@makerkit/reporting";
+import { sql, type SqlExecutor } from "@makerkit/stack-kit/sql";
+
+function trials(executor: SqlExecutor, tenantId: string, actorId: string) {
+  return createPostgresReport({
+    executor,
+    tenantId,
+    source: sql`SELECT t.* FROM trials t WHERE EXISTS (
+      SELECT 1 FROM team_members m WHERE m.tenant_id = t.tenant_id
+      AND m.actor_id = ${actorId} AND m.can_read_trials)`,
+    columns: { id: "id", tenantId: "tenant_id", time: "started_at" },
+    dimensions: { channel: "acquisition" },
+    metrics: {
+      conversion: {
+        kind: "ratio",
+        numerator: "converted",
+        denominator: "started",
+        precision: "decimal",
+        missing: "null",
+        scale: 4,
+      },
+    },
+  });
+}
+
+async function inspect(report: ReturnType<typeof trials>) {
+  const cells = await report.query({
+    metric: "conversion",
+    dimension: "channel",
+    start: new Date("2026-02-01"),
+    end: new Date("2026-03-01"),
+  });
+  return cells[0]?.drillDown({ limit: 25 });
+}
+```
+
+Build the catalog on the server from authenticated context. The source is
+a Stack Kit SQL fragment projecting one row per unique, non-null source ID.
+Include every application filter and current row permissions in that SELECT.
+Use structured-cloneable parameter values such as dates, strings and arrays.
+Use a `timestamptz` time column and scalar grouping keys. The adapter adds
+tenant scope and the half-open time window, then groups by the selected
+dimension's text value. Null groups remain distinct from empty strings.
+Omit the dimension for one total. Allow up to 100 catalog entries of each
+kind and 1–1,000 groups per query. The default limit is 100. An overflow
+refuses the result. Use database indexes and statement timeouts to bound
+scanned rows independently of returned groups.
+
+Call a cell's `drillDown` on the server to rerun the relation for that exact
+window, dimension value and metric. It returns currently authorized IDs,
+ordered as text in C collation. Pass `next` as `after` until it is null.
+Changing permissions or data can change the rows since the chart loaded.
+Rebuild the report for each authenticated request. Use the same database
+snapshot for a point-in-time export. Recheck access when opening a record.
+
+| Metric                     | Input and contribution                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `count`                    | All rows                                                                                                          |
+| `distinct`                 | Unique non-null values in `column`. Drill-down includes every contributing row, including repeats                 |
+| `sum`, `avg`, `min`, `max` | Non-null numeric values in `column`                                                                               |
+| `percentile`               | PostgreSQL discrete percentile on non-null numeric values, with `quantile` between 0 and 1                        |
+| `ratio`                    | Sum of `numerator` divided by sum of `denominator` for rows where both are present. Zero denominator returns null |
+
+Choose `precision: "decimal"` for PostgreSQL numeric text. Use exact numeric
+columns for money. Division follows PostgreSQL numeric precision.
+`precision: "number"` accepts floating-point rounding within the safe integer
+range. An optional `scale` of 0–18 rounds before conversion. Empty counts are
+zero. Other metrics use `missing: "null"` or `"zero"` when no observations
+qualify. A grouped query returns only observed groups. Use `alignSeries`
+for absent groups. Existing `summarizeSeries` defaults stay unchanged.
+
+## Calendars and corrections
+
+- `previousWindow({start, end, calendar: "month", comparison: "full"})`
+  compares February 2026 with all of January. The default `"elapsed"`
+  comparison uses January 1–28. Full weeks accept `weekStart`.
+- `hourlyWindows({start, end, zone, limit})` measures elapsed hours from
+  the explicit starting instant and clips the last window. Use the ISO
+  `at` key for joins. The local label includes the offset for repeated hours.
+- `businessDays({start, end, holidays, weekdays, limit})` returns civil labels,
+  Monday through Friday by default. Pass your holiday labels and working
+  weekdays. Both the scanned calendar and output are bounded by `MAX_BUCKETS`.
+
+Use `createPostgresRollups({executor, schema})` with a transactional executor.
+Run `store.migrate()` during installation or apply `reportingMigrations`
+through Stack Kit. The default schema is `reporting`.
+
+1. Derive `tenantId` and a stable `reportId` for one authorized audience,
+   metric, dimension selection, calendar and definition version. Check access
+   before every read and write. Invalidate or rebuild cached results when
+   membership or visibility changes. Keep restricted cohorts separate.
+2. Read the current checkpoint with `store.read({tenantId, reportId, labels})`
+   for up to 500 labels. A fresh checkpoint is zero. Supply the next 1–100
+   contiguous changes to `refresh` with that `expectedCheckpoint`. Each
+   change includes its `position` and both `before` and `after` bucket labels.
+   Use null for the missing side of an insertion or deletion.
+3. Recompute each affected label from the scoped source through the supplied
+   position using the callback's transaction. Return decimal text or null.
+   The host owns an ordered change stream and the corresponding source
+   snapshot. Each distinct label is replaced once, so a correction moving
+   an event between months updates both. Cells and checkpoint commit together.
+4. A competing worker returns `stale` with the current position. Resume from
+   there. `store.inTransaction(tx)` joins a READ COMMITTED host transaction.
+   Keep callbacks free of network calls and use a separate report key to rebuild.

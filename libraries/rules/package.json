@@ -45,6 +45,9 @@
     "@makerkit/views": "workspace:^"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@makerkit/conversations": "workspace:*",
+    "@makerkit/shared-inbox": "workspace:*",
     "@types/node": "catalog:"
   },
   "engines": {

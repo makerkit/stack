@@ -50,6 +50,7 @@ export type FieldType =
 /** A server-authorized field. Operators can only narrow the built-in set. */
 export interface Field {
   type: FieldType;
+  periods?: Readonly<Record<string, import("./dates.ts").CalendarPeriod>>;
   operators?: readonly Operator[] | undefined;
   values?: readonly string[] | undefined;
   disabled?: boolean | undefined;
@@ -61,6 +62,8 @@ export interface Limits {
   depth?: number;
   /** Total number of conditions. Default 30, maximum 100. */
   conditions?: number;
+  /** Optional cost ceiling. Text scans and JSON are more expensive than scalar comparisons. */
+  cost?: number;
 }
 
 export interface FilterOptions {
@@ -73,3 +76,30 @@ export interface QueryOptions extends FilterOptions {
   scopes?: readonly string[];
   sortKeys?: readonly string[];
 }
+export {
+  compileCondition,
+  compilePredicate,
+  type ReaderField,
+  type PredicateOptions,
+  type ValueOptions,
+} from "./predicate.ts";
+
+export { numericAggregate, type NumericAggregate } from "./numeric.ts";
+export {
+  calendarPeriod,
+  nextCalendarChange,
+  type PeriodSpec,
+  type CalendarPeriod,
+} from "./dates.ts";
+export type Measure = "sum" | "avg" | "min" | "max";
+type Comparison = Pick<Condition, "values"> & {
+  operator: "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "between";
+};
+export type Relationship<Key extends string = string> = { where: Group } & (
+  | { match: "some" | "none" | "every" }
+  | ({ match: "count" } & Comparison)
+  | ({ match: Measure; field: Key } & Comparison)
+);
+
+export { compileRelationship } from "./relationships.ts";
+export { savedViews, type SavedView, type ViewStore } from "./store.ts";

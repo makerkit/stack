@@ -1,8 +1,13 @@
-import type { Condition, Field, Group, Operator } from "@makerkit/views";
+import {
+  compileCondition,
+  type Condition,
+  type Field,
+  type Group,
+  type Operator,
+} from "@makerkit/views";
 import { evaluationFailed, invalid } from "./errors.ts";
 
 type Predicate<T> = (record: T) => boolean;
-
 type Reader<T> =
   | {
       type: "text" | "enum" | "select" | "status" | "user" | "relation";
@@ -12,9 +17,17 @@ type Reader<T> =
       type: "number" | "currency" | "percentage";
       read: (record: T) => string | number | bigint | null;
     }
-  | { type: "boolean"; read: (record: T) => boolean | null };
+  | { type: "boolean"; read: (record: T) => boolean | null }
+  | {
+      type: "date" | "dateTime";
+      read: (record: T) => Date | string | null;
+      now?: Date;
+      zone?: string;
+      weekStart?: number;
+    }
+  | { type: "tags" | "multi"; read: (record: T) => readonly string[] | null };
 
-/** Bind a scalar reader or compile an explicitly permitted operation into a pure predicate. */
+/** Bind a computed fact or compile a permitted operation into a pure predicate. */
 export type RuleField<T> = Field &
   (
     | (Reader<T> & { compile?: never })
@@ -28,135 +41,62 @@ export type RuleField<T> = Field &
   );
 
 function synchronous<T>(value: T): T {
-  if (value instanceof Promise) {
-    // A JavaScript callback may be async by mistake. Refuse it synchronously
-    // and consume any later rejection so it cannot terminate the worker.
-    void value.catch(() => undefined);
+  if (value && typeof value === "object" && "then" in value && typeof value.then === "function") {
+    void Promise.resolve(value).catch(() => undefined);
     return evaluationFailed();
   }
   return value;
 }
 
-interface Decimal {
-  units: bigint;
-  scale: bigint;
+export interface Evaluation {
+  facts: Map<string, unknown>;
+  explain?: (field: string, operator: Operator, matched: boolean) => void;
 }
 
-function decimal(value: unknown): Decimal {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER) evaluationFailed();
-  } else if (typeof value !== "string" && typeof value !== "bigint") {
-    evaluationFailed();
+type Test<T> = (record: T, context: Evaluation) => boolean;
+
+function bind<T>(field: RuleField<T>, condition: Condition, path: string): Test<T> {
+  if (field.compile !== undefined) {
+    if (field.read !== undefined || !Array.isArray(field.operators)) invalid(path, "binding");
+    Object.freeze(condition.values);
+    const test = synchronous(field.compile(Object.freeze(condition)));
+    if (typeof test !== "function") invalid(path, "predicate");
+    return (record) => {
+      const matches = synchronous(test(record));
+      if (typeof matches !== "boolean") return evaluationFailed();
+      return matches;
+    };
   }
-  const text = String(value);
-  if (text.length > 512 || !/^-?\d+(?:\.\d+)?$/u.test(text)) evaluationFailed();
-  const [whole, fraction = ""] = text.split(".");
-  return { units: BigInt(whole! + fraction), scale: 10n ** BigInt(fraction.length) };
-}
 
-function compare(a: Decimal, b: Decimal): bigint {
-  return a.units * b.scale - b.units * a.scale;
-}
-
-function numeric(op: Operator, values: readonly string[]) {
-  const lower = decimal(values[0]);
-  const upper = values.length === 2 ? decimal(values[1]) : lower;
-  return (current: Decimal) => {
-    const order = compare(current, lower);
-    switch (op) {
-      case "eq":
-        return order === 0n;
-      case "neq":
-        return order !== 0n;
-      case "gt":
-        return order > 0n;
-      case "gte":
-        return order >= 0n;
-      case "lt":
-        return order < 0n;
-      case "lte":
-        return order <= 0n;
-      case "between":
-        return order >= 0n && compare(current, upper) <= 0n;
-      default:
-        return evaluationFailed();
-    }
-  };
-}
-
-function compileScalar<T>(
-  field: Reader<T>,
-  { operator: op, values }: Condition,
-  path: string,
-): Predicate<T> {
   const { type, read } = field;
-  if (typeof read !== "function") invalid(path, "reader");
-  const isNumber = type === "number" || type === "currency" || type === "percentage";
-  if (
-    !isNumber &&
-    type !== "boolean" &&
-    !["text", "enum", "select", "status", "user", "relation"].includes(type)
-  ) {
-    invalid(path, "custom_compiler_required");
-  }
-  const compareNumber = isNumber && values.length ? numeric(op, values) : undefined;
-  const text = type === "text";
-  const needle = text ? values[0]?.toLowerCase() : values[0];
-  return (record) => {
-    const value = synchronous(read(record));
-    if (value === null) return op === "empty" || op === "isNull";
-    // Check the reader contract before even a presence test can select the rule.
-    if (isNumber) {
-      const current = decimal(value);
-      return compareNumber ? compareNumber(current) : op === "notNull" || op === "notEmpty";
+  if (typeof read !== "function" || (type as string) === "json") invalid(path, "reader");
+  const numeric = type === "number" || type === "currency" || type === "percentage";
+  // validateGroup already ran the authorized decoder. Views owns the comparison,
+  // while Rules keeps its stricter decimal reader contract for existing policies.
+  const compare = compileCondition(
+    condition,
+    { ...field, validateValue: undefined },
+    type === "date" || type === "dateTime"
+      ? { now: field.now, zone: field.zone, weekStart: field.weekStart }
+      : {},
+  );
+  return (record, { facts }) => {
+    if (!facts.has(condition.field)) {
+      const value = synchronous(read(record));
+      if (value !== null && numeric) {
+        if (typeof value === "number" && Math.abs(value) > Number.MAX_SAFE_INTEGER)
+          evaluationFailed();
+        if (!["string", "bigint", "number"].includes(typeof value)) evaluationFailed();
+        const text = String(value);
+        if (text.length > 512 || !/^-?\d+(?:\.\d+)?$/u.test(text)) evaluationFailed();
+      }
+      if (value !== null && (type === "tags" || type === "multi")) {
+        if (!Array.isArray(value) || value.length > 1000) evaluationFailed();
+        for (const item of value) if (typeof item !== "string") evaluationFailed();
+      }
+      facts.set(condition.field, value);
     }
-    if (type === "boolean") {
-      if (typeof value !== "boolean") return evaluationFailed();
-      if (op === "isNull" || op === "notNull") return op === "notNull";
-      return value === (op === "eq" ? needle === "true" : op === "true");
-    }
-    if (typeof value !== "string") return evaluationFailed();
-    if (op === "isNull" || op === "notNull") return op === "notNull";
-    if (op === "empty") return value === "";
-    if (op === "notEmpty") return value !== "";
-    const actual = text ? value.toLowerCase() : value;
-    switch (op) {
-      case "eq":
-        return actual === needle;
-      case "neq":
-        return actual !== needle;
-      case "contains":
-        return actual.includes(needle!);
-      case "notContains":
-        return !actual.includes(needle!);
-      case "startsWith":
-        return actual.startsWith(needle!);
-      case "endsWith":
-        return actual.endsWith(needle!);
-      case "in":
-        return values.includes(actual);
-      case "notIn":
-        return !values.includes(actual);
-      default:
-        return evaluationFailed();
-    }
-  };
-}
-
-function compileCondition<T>(
-  condition: Condition,
-  field: RuleField<T>,
-  path: string,
-): Predicate<T> {
-  if (field.compile === undefined) return compileScalar(field, condition, path);
-  if (field.read !== undefined || !Array.isArray(field.operators)) invalid(path, "binding");
-  Object.freeze(condition.values);
-  const test = synchronous(field.compile(Object.freeze(condition)));
-  if (typeof test !== "function") invalid(path, "predicate");
-  return (record) => {
-    const matches = synchronous(test(record));
-    if (typeof matches !== "boolean") return evaluationFailed();
-    return matches;
+    return compare(facts.get(condition.field));
   };
 }
 
@@ -164,14 +104,27 @@ export function compileGroup<T>(
   group: Group,
   fields: Readonly<Record<string, RuleField<T>>>,
   path: string,
-): Predicate<T> {
+  exhaustive: boolean,
+): Test<T> {
   if (!group.rules.length) invalid(path, "empty");
-  const tests = group.rules.map((child) =>
-    "rules" in child
-      ? compileGroup(child, fields, path)
-      : compileCondition(child, fields[child.field]!, path),
-  );
-  return group.match === "all"
-    ? (record) => tests.every((test) => test(record))
-    : (record) => tests.some((test) => test(record));
+  const tests = group.rules.map((child): Test<T> => {
+    if ("rules" in child) return compileGroup(child, fields, path, exhaustive);
+    const test = bind(fields[child.field]!, child, path);
+    return (record, context) => {
+      const matched = test(record, context);
+      context.explain?.(child.field, child.operator, matched);
+      return matched;
+    };
+  });
+  const all = group.match === "all";
+  return (record, context) => {
+    let result = all;
+    for (const test of tests) {
+      if (test(record, context) !== all) {
+        result = !all;
+        if (!exhaustive) break;
+      }
+    }
+    return result;
+  };
 }

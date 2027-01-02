@@ -60,6 +60,7 @@ export function validInstant(value: string) {
 }
 
 function offsets(zone: string) {
+  if (typeof zone !== "string" || !zone || zone.length > 128) invalid("zone", "invalid");
   if (zone === "UTC") return () => 0;
   let formatter: Intl.DateTimeFormat;
   try {
@@ -109,14 +110,95 @@ export function dayBoundary(day: string, zone: string): [number] | [number, numb
   return a < b ? [a, hi, b] : [hi];
 }
 
+/** A named host calendar resolves inclusive local dates using the supplied day. */
+export type CalendarPeriod = (today: string) => readonly [string, string];
+export interface PeriodSpec {
+  unit: "days" | "weeks" | "months" | "businessDays";
+  length: number;
+  /** Distance from the end of the current period. Negative means earlier. */
+  offset?: number;
+  weekStart?: number;
+  workdays?: readonly number[];
+  holidays?: readonly string[];
+}
+export function calendarPeriod(spec: PeriodSpec): CalendarPeriod {
+  if (
+    !spec ||
+    !["days", "weeks", "months", "businessDays"].includes(spec.unit) ||
+    (spec.workdays !== undefined && (!Array.isArray(spec.workdays) || spec.workdays.length > 7)) ||
+    (spec.holidays !== undefined && (!Array.isArray(spec.holidays) || spec.holidays.length > 3660))
+  )
+    invalid("period", "shape");
+  const { unit, length, offset = 0, weekStart = 1 } = spec;
+  const weekdays = new Set(spec.workdays ?? [1, 2, 3, 4, 5]);
+  const holidays = new Set(spec.holidays ?? []);
+  const weekday = (n: number) => Number.isInteger(n) && n >= 0 && n < 7;
+  if (
+    !Number.isInteger(length) ||
+    length < 1 ||
+    length > 3660 ||
+    !Number.isInteger(offset) ||
+    Math.abs(offset) > 3660 ||
+    !weekday(weekStart) ||
+    !weekdays.size ||
+    ![...weekdays].every(weekday) ||
+    holidays.size > 3660 ||
+    ![...holidays].every((value) => typeof value === "string" && validDay(value))
+  )
+    invalid("period", "range");
+  return (today) => {
+    if (!validDay(today)) invalid("date", "day");
+    if (unit === "days") return [shiftDay(today, offset - length + 1), shiftDay(today, offset)];
+    const date = new Date(today);
+    if (unit === "weeks") {
+      const end = 6 - ((date.getUTCDay() + 7 - weekStart) % 7) + 7 * offset;
+      return [shiftDay(today, end + 1 - 7 * length), shiftDay(today, end)];
+    }
+    if (unit === "months") {
+      date.setUTCMonth(date.getUTCMonth() + offset + 1, 1);
+      const end = shiftDay(isoDay(date), -1);
+      date.setUTCMonth(date.getUTCMonth() - length, 1);
+      return [isoDay(date), end];
+    }
+    if (unit !== "businessDays") invalid("period", "unit");
+    const move = (start: string, count: number) => {
+      let day = start;
+      const step = count > 0 ? 1 : -1;
+      for (let remaining = Math.abs(count); ; day = shiftDay(day, step)) {
+        if (weekdays.has(new Date(day).getUTCDay()) && !holidays.has(day) && remaining-- === 0)
+          return day;
+      }
+    };
+    const end = move(move(today, 0), offset);
+    return [move(end, 1 - length), end];
+  };
+}
+
 export function relativeDays(
   token: string,
   now: Date,
   zone: string,
   weekStart = 1,
+  custom?: Readonly<Record<string, CalendarPeriod>>,
 ): [string, string] {
   const ms = now.getTime();
   const today = isoDay(new Date(ms + offsets(zone)(ms)));
+  if (custom && Object.hasOwn(custom, token)) {
+    try {
+      const result = custom[token]!(today);
+      if (
+        Array.isArray(result) &&
+        result.length === 2 &&
+        result.every((day) => typeof day === "string" && validDay(day)) &&
+        result[0] <= result[1]
+      )
+        return [result[0], result[1]];
+      if (result instanceof Promise) void result.catch(() => undefined);
+    } catch {
+      /* invalid host calendars must never broaden the filter */
+    }
+    return invalid("period", "invalid");
+  }
   const date = new Date(today);
   const week = -((date.getUTCDay() + 7 - weekStart) % 7);
   const month = date.getUTCMonth();
@@ -167,4 +249,16 @@ export function relativeDays(
     case "yearToDate":
       return months(0);
   }
+}
+
+/** First later instant with a different local date, even if the clock returns to yesterday. */
+export function nextCalendarChange(at: Date, zone: string): Date {
+  if (!(at instanceof Date) || !inRange(at.getTime())) invalid("at", "invalid");
+  const ms = at.getTime();
+  const today = utcInstant(ms + offsets(zone)(ms)).slice(0, 10);
+  // The date changes either down through today's lower boundary or up through tomorrow's.
+  const crossings = [...dayBoundary(today, zone), ...dayBoundary(shiftDay(today, 1), zone)];
+  const next = Math.min(...crossings.filter((tick) => tick > ms));
+  if (!inRange(next)) invalid("date", "out_of_range");
+  return new Date(next);
 }

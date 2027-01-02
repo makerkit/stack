@@ -1,5 +1,8 @@
+import { decodeCursor, encodeCursor, validateId } from "@makerkit/stack-kit";
+import { comparison, relationshipLimits } from "./relationships.ts";
 import {
   type AnyColumn,
+  Column,
   SQL,
   and,
   asc,
@@ -24,7 +27,7 @@ import {
 } from "drizzle-orm";
 import { dayBoundary, relativeDays, shiftDay, utcInstant } from "./dates.ts";
 import { invalid } from "./errors.ts";
-import type { Condition, Field, FilterOptions, Group } from "./index.ts";
+import type { Condition, Field, FilterOptions, Group, Relationship } from "./index.ts";
 import { validateGroup, validateQuery, isNumeric } from "./validate.ts";
 
 export interface DrizzleField extends Field {
@@ -111,7 +114,7 @@ function temporal(
   const zone = field.zone ?? options.zone ?? "UTC";
   const [start, end] =
     op === "during"
-      ? relativeDays(first, options.now, zone, options.weekStart)
+      ? relativeDays(first, options.now, zone, options.weekStart, field.periods)
       : [first, values[1] ?? first];
   if (field.type === "date") {
     if (op === "before") return lt(target, start);
@@ -237,4 +240,169 @@ export function compileView(
   // A caller-supplied OR expression is a single conjunct, including when no filters are active.
   const visible = and(extra && sql`(${extra})`, filter, found && sql`(${found})`);
   return { where: visible, orderBy: [...order, ...tail] };
+}
+/** Correlated subqueries, with a mandatory host-owned join and child access predicate. */
+export function relatedWhere<K extends string>(
+  rule: Relationship<K>,
+  options: DrizzleOptions & {
+    from: SQL;
+    scope: SQL;
+    measures?: Readonly<Record<K, SQL | AnyColumn>>;
+  },
+): SQL {
+  const cmp = comparison(rule);
+  const { from, scope, measures } = options;
+  if (!is(from, SQL) || !is(scope, SQL)) invalid("relationship", "scope");
+  const predicate =
+    compileWhere(rule.where, {
+      ...options,
+      limits: { ...options.limits, cost: relationshipLimits(options.limits?.cost, rule.match) },
+    }) ?? sql`true`;
+  const filtered = sql`from ${from} where (${scope}) and (${predicate})`;
+  if (rule.match === "every")
+    return sql`not exists(select 1 from ${from} where (${scope}) and (${predicate}) is not true)`;
+  if (rule.match === "some") return sql`exists(select 1 ${filtered})`;
+  if (rule.match === "none") return sql`not exists(select 1 ${filtered})`;
+  let result = sql`count(*)`;
+  if ("field" in rule) {
+    const column =
+      measures && Object.hasOwn(measures, rule.field) ? measures[rule.field] : undefined;
+    if (!column) invalid("relationship", "measure");
+    const aggregates = {
+      min: sql`min(${column})`,
+      max: sql`max(${column})`,
+      avg: sql`avg(${column})`,
+      sum: sql`sum(${column})`,
+    };
+    result = aggregates[rule.match];
+  }
+  return clause(cmp!, {
+    now: options.now,
+    fields: { result: { type: "number", column: sql`select ${result} ${filtered}` } },
+  });
+}
+
+/** Opt-in PostgreSQL text[] storage for tags and multi-selects. */
+export function textArrayPredicate({ operator, values }: Condition, target: SQL): SQL | undefined {
+  const needles = sql`array[${sql.join(
+    values.map((value) => sql`${value}`),
+    sql`,`,
+  )}]::text[]`;
+  switch (operator) {
+    case "empty":
+      return sql`coalesce(cardinality(${target}),0)=0`;
+    case "notEmpty":
+      return sql`cardinality(${target})>0`;
+    case "all":
+      return sql`${target} @> ${needles}`;
+    case "any":
+      return sql`${target} && ${needles}`;
+    case "none":
+      return sql`not (${target} && ${needles})`;
+    default:
+      return undefined;
+  }
+}
+
+type Position = string | number | boolean | null;
+export interface CursorColumn<Row> {
+  column: AnyColumn | SQL;
+  direction: "asc" | "desc";
+  /** Return the exact ordered value (including all timestamp precision). */
+  value: (row: Row) => Position;
+  accept: (value: Position) => boolean;
+}
+/** Append a unique, non-null final key. All keys sort nulls last in either direction. */
+export function cursorPage<Row>({
+  keys,
+  unique,
+  scope,
+  after,
+}: {
+  keys: readonly CursorColumn<Row>[];
+  unique: CursorColumn<Row>;
+  scope: string;
+  after?: string;
+}) {
+  if (validateId(scope) || !scope.trim() || !Array.isArray(keys) || keys.length > 10)
+    invalid("cursor", "order");
+  const order = [...keys, unique].map((key: CursorColumn<Row>) => {
+    if (
+      !key ||
+      (key.direction !== "asc" && key.direction !== "desc") ||
+      (!is(key.column, Column) && !is(key.column, SQL)) ||
+      typeof key.value !== "function" ||
+      typeof key.accept !== "function"
+    )
+      invalid("cursor", "order");
+    return { ...key };
+  });
+  const directions = order.map((key) => (key.direction === "asc" ? "a" : "d")).join("");
+  function read<T>(fn: () => T): T {
+    try {
+      const value = fn();
+      if (
+        value &&
+        typeof value === "object" &&
+        "then" in value &&
+        typeof value.then === "function"
+      ) {
+        void Promise.resolve(value).catch(() => undefined);
+        return invalid("cursor", "async");
+      }
+      return value;
+    } catch {
+      return invalid("cursor", "key");
+    }
+  }
+  function validate(values: unknown): Position[] {
+    if (!Array.isArray(values) || values.length !== order.length || values.at(-1) === null)
+      invalid("cursor", "position");
+    return order.map((key, i) => {
+      const value: unknown = values[i];
+      if (
+        value !== null &&
+        typeof value !== "boolean" &&
+        !(
+          typeof value === "string" &&
+          value.length <= 512 &&
+          value.isWellFormed() &&
+          !value.includes("\0")
+        ) &&
+        !(
+          typeof value === "number" &&
+          Number.isFinite(value) &&
+          Math.abs(value) <= Number.MAX_SAFE_INTEGER
+        )
+      )
+        return invalid("cursor", "value");
+      if (read(() => key.accept(value)) !== true) return invalid("cursor", "key");
+      return value;
+    });
+  }
+  function next(row: Row) {
+    const values = validate(order.map((key) => read(() => key.value(row))));
+    const token = encodeCursor({ scope, directions, values });
+    if (!decodeCursor(token)) invalid("cursor", "size");
+    return token;
+  }
+  const orderBy = order.map(
+    ({ column, direction }) => sql`${direction === "asc" ? asc(column) : desc(column)} nulls last`,
+  );
+  if (after === undefined) return { next, orderBy, where: undefined };
+  const data = decodeCursor(after);
+  if (!data || data.scope !== scope || data.directions !== directions) invalid("cursor", "scope");
+  const values = validate(data.values);
+  const terms: SQL[] = [];
+  const prefix: SQL[] = [];
+  for (const [i, { column, direction }] of order.entries()) {
+    const v = values[i]!;
+    if (v !== null) {
+      const compare = direction === "asc" ? gt : lt;
+      const beyond = compare(sql`${column}`, sql`${v}`);
+      terms.push(and(...prefix, i === order.length - 1 ? beyond : or(beyond, isNull(column)))!);
+    }
+    prefix.push(v === null ? isNull(column) : eq(sql`${column}`, sql`${v}`));
+  }
+  return { next, orderBy, where: or(...terms)! };
 }

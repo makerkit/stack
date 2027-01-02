@@ -2,10 +2,17 @@
 
 ## Unreleased
 
-- **[Rules](libraries/rules/README.md)** evaluates an ordered definition against a pinned revision. Preview support assignments and expense routing with matching, overlapping and disabled rules.
-- **[Campaigns](libraries/campaigns/README.md)** processes a fixed audience with a host-provided claim, sender and receipt store. Reconcile pending attempts and uncertain submissions before releasing reserved capacity.
-- **[Reporting](libraries/reporting/README.md)** builds bounded calendar periods, aligns grouped values and weights averages by sample count. Keep exact decimal strings or integer cents when aligning chart data.
-- All three are source previews. [Run the examples](README.md#source-previews) with local data and no provider credentials.
+[Try eight source previews](README.md#source-previews) with local data and a simulated provider. The [newsletter app](libraries/segments/README.md#run-the-newsletter-example) combines all eight from event ingestion to trial conversion.
+
+- [Events](libraries/events/README.md) · Record versioned business activity with bounded ingestion, corrections, replay, erasure and optional profile resolution.
+- [Consent](libraries/consent/README.md) · Record scoped preferences and suppression evidence and recheck permission before sending.
+- [Segments](libraries/segments/README.md) · Evaluate static and dynamic audiences from Views and Events, persist transitions and freeze reviewed recipients.
+- [Analytics](libraries/analytics/README.md) · Measure attribution, funnels, cohorts and experiments with reproducible event revisions and holdouts.
+- [Campaigns](libraries/campaigns/README.md) · Add optional PostgreSQL reviews and a Messaging adapter for durable dispatch, recovery, capacity and receipts.
+- [Rules](libraries/rules/README.md) · Add typed decision tables, priority and scoring, versioned publication and historical simulation.
+- [Reporting](libraries/reporting/README.md) · Query scoped metrics, precise comparisons, calendars, drill-downs and checkpointed rollups.
+- [Views](libraries/views/README.md) · Add in-memory and relationship predicates, calendar periods, query budgets, cursor pagination and shared saved views.
+
 - **Views validation** rejects malformed field catalogs, partial matches against string allowlists and asynchronous value validators.
 
 - **[Views](libraries/views/README.md)** is available as a source preview. Validate filter groups and saved queries without a database, or use `@makerkit/views/drizzle` to select the same records for a table, board and totals. Map your own fields, allowed operators, sort keys and time zones. Keep your existing URLs and storage with `compileWhere`.

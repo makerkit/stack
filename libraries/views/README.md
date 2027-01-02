@@ -247,3 +247,42 @@ Store the definition (`version`, `query`, `includeSearch`, optional `presentatio
 - JSON accepts `hasKey`, `containsText`, `isNull` and `notNull`. SQL null and JSON null are distinct. JSON `empty` and `notEmpty` are unsupported. Array membership and whitespace can differ from local JavaScript evaluation because the compiler uses PostgreSQL key existence and the database's textual representation. Use server results when previewing a selection for a write.
 - Groups default to depth 3 and 30 conditions. Set `limits` to restrict them or extend them up to depth 6 and 100 conditions. Unavailable fields, unsupported operators and invalid definitions throw `ViewsError` with code `INVALID_INPUT`.
 - A live query changes as data changes. For a reviewed operation, freeze IDs and versions with [Bulk Operations](../bulk-operations/README.md). For a repeatable export, provide a frozen source to [Data Exports](../data-exports/README.md). Recheck permissions at execution.
+
+## Related records and query budgets
+
+Use `compileCondition` for one typed reader or `compilePredicate` for an in-memory
+group. Define the same fields, time zone, calendar and allowed values on both
+sides. Use `compileRelationship` for related rows and `relatedWhere` from
+`@makerkit/views/drizzle` for the correlated query. Supply the authorized child
+source **and** a scope that joins the current parent and checks tenant and row
+access. Apply the parent policy separately. A count only includes matching
+children. Every child matches an empty set vacuously. Require a positive count
+as well when the rule needs at least one child.
+
+Declare the numeric measures a caller can query. Use `numericAggregate` for
+base-ten comparisons, and preserve decimal inputs as strings before parsing.
+Use `textArrayPredicate` for PostgreSQL text arrays and `jsonInput: "text"`
+when a JavaScript reader returns serialized JSON. Align text collation and
+normalization with your database. The [parity fixtures](test/related.test.ts)
+exercise both evaluators. Give named field periods a `calendarPeriod` in days,
+weeks, months or business days, supply holidays and a zone, and invalidate
+relative results at `nextCalendarChange`.
+
+Set `limits.cost` to reject expensive queries before execution. This is a
+structural budget in addition to the depth and condition caps. Check indexes,
+set a database statement timeout and bound page sizes independently.
+
+## Paging and sharing
+
+Use `cursorPage` for an ordered scan. Give each key a direction, a row reader
+and an `accept` validator. Finish with a non-null unique key. Bind `scope` to
+the account, permission set, filter revision and sort. Rebuild the authorized
+predicate for every page. A cursor is a position in an ordering and grants no
+access. Use a database snapshot if the scan must stay consistent during edits.
+
+Bind `savedViews` to the current actor and a transaction-backed `ViewStore`.
+Implement `compareAndSet` as insert-only for a null revision or a conditional
+update by tenant, ID and revision. Only owners can change a definition or
+share it with up to 100 approved readers. Have `mayShare` verify membership.
+Opening a shared view revalidates its fields against the reader's current
+permissions. Your application owns retention, revocation and row visibility.

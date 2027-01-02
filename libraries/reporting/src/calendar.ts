@@ -35,6 +35,9 @@ export interface BucketDaysInput extends CalendarRange, BucketOptions {
 export interface PreviousWindowInput extends CalendarRange {
   /** Omit for the same number of days immediately before this range. */
   calendar?: Exclude<CalendarBucket, "day">;
+  /** Full previous calendar bucket, or the original elapsed-day comparison. */
+  comparison?: "elapsed" | "full";
+  weekStart?: number;
 }
 
 export interface RollupWindowInput {
@@ -143,7 +146,15 @@ export function previousWindow(input: PreviousWindowInput): CalendarWindow {
   checkObject(input);
   const { start, end } = readRange(input);
   const length = end.getTime() - start.getTime();
-  const { calendar } = input;
+  const { calendar, comparison = "elapsed", weekStart = 1 } = input;
+  if (comparison !== "elapsed" && comparison !== "full") invalid("comparison", "unknown");
+  if (comparison === "full") {
+    if (!calendar || !(["week", "month", "quarter", "year"] as string[]).includes(calendar))
+      invalid("calendar", "required");
+    const boundary = bucketStart({ date: start, bucket: calendar, weekStart });
+    const earlier = new Date(boundary.getTime() - DAY);
+    return { start: bucketStart({ date: earlier, bucket: calendar, weekStart }), end: boundary };
+  }
   const before = new Date(start.getTime());
   if (calendar === undefined) {
     before.setTime(start.getTime() - length);
@@ -180,4 +191,79 @@ export function rollupWindow(input: RollupWindowInput): CalendarWindow {
     start: checked(new Date(Math.max(oldest, resume)), "start"),
     end: checked(new Date(today + DAY), "end"),
   };
+}
+
+export interface BusinessDaysInput extends CalendarRange {
+  weekdays?: readonly number[];
+  holidays?: readonly string[];
+  limit: number;
+}
+
+/** Business dates from civil labels. The caller chooses the reporting calendar. */
+export function businessDays(input: BusinessDaysInput): string[] {
+  checkObject(input);
+  const { weekdays = [1, 2, 3, 4, 5], holidays = [], limit } = input;
+  if (!Array.isArray(weekdays) || weekdays.length < 1 || weekdays.length > 7)
+    invalid("weekdays", "range");
+  if (!Array.isArray(holidays) || holidays.length > MAX_BUCKETS) invalid("holidays", "limit");
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_BUCKETS) invalid("limit", "range");
+  for (const day of weekdays)
+    if (!Number.isInteger(day) || day < 0 || day > 6) invalid("weekdays", "invalid");
+  for (const date of holidays) {
+    if (typeof date !== "string") invalid("holidays", "expected_day");
+    dateOf(date, "holidays");
+  }
+  const excluded = new Set(holidays);
+  const labels = bucketDays({ ...input, bucket: "day", limit: MAX_BUCKETS }).filter(
+    (label) => weekdays.includes(new Date(label).getUTCDay()) && !excluded.has(label),
+  );
+  if (labels.length > limit) tooMany();
+  return labels;
+}
+
+export interface HourWindow extends CalendarWindow {
+  /** Stable instant key, including across repeated wall-clock hours. */
+  at: string;
+  local: string;
+}
+
+/** Consecutive elapsed hours starting at the supplied instant, with a clipped last hour. */
+export function hourlyWindows(
+  input: CalendarWindow & { zone: string; limit: number },
+): HourWindow[] {
+  checkObject(input);
+  const { start, end, zone, limit } = input;
+  if (!(start instanceof Date) || !(end instanceof Date) || end <= start)
+    invalid("range", "invalid");
+  checked(start, "start");
+  checked(end, "end");
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_BUCKETS) invalid("limit", "range");
+  if (typeof zone !== "string" || zone.length > 128) invalid("zone", "invalid");
+  const hour = 3_600_000;
+  const count = Math.ceil((end.getTime() - start.getTime()) / hour);
+  if (count > limit) tooMany();
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "longOffset",
+    });
+  } catch {
+    return invalid("zone", "unknown");
+  }
+  return Array.from({ length: count }, (_, index) => {
+    const at = new Date(start.getTime() + index * hour);
+    return {
+      at: at.toISOString(),
+      local: formatter.format(at),
+      start: at,
+      end: new Date(Math.min(at.getTime() + hour, end.getTime())),
+    };
+  });
 }

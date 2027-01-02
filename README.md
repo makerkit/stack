@@ -58,6 +58,11 @@ Change the minimum deal value and compare one page of results with totals for th
 
 ### Source previews
 
+[Run the newsletter app](libraries/segments/README.md#run-the-newsletter-example)
+to follow a reader from an interaction to an approved send, delivery receipt
+and trial conversion. The example uses an in-memory database and a simulated
+provider. All eight previews work from source without a registry release.
+
 Try the following examples locally. They use synthetic data and require no credentials.
 After the frozen install above, build each package with its dependencies.
 
@@ -83,6 +88,10 @@ node libraries/campaigns/examples/broadcast.ts
 | [Campaigns](libraries/campaigns/README.md)             | Process a fixed audience in batches and reconcile uncertain deliveries against reserved units.        |
 | [Reporting](libraries/reporting/README.md)             | Fill missing periods and combine grouped values into counts, sums and weighted averages.              |
 | [Files](libraries/files/README.md)                     | Resume private uploads to R2 or S3-compatible storage, verify the bytes, and attach files to records. |
+| [Events](libraries/events/README.md)                   | Record business activity, replay history and connect optional profile identities.                     |
+| [Consent](libraries/consent/README.md)                 | Apply preferences and suppressions across brands, purposes, lists and channels.                       |
+| [Segments](libraries/segments/README.md)               | Keep membership current as records change or events age out, then freeze an audience.                 |
+| [Analytics](libraries/analytics/README.md)             | Attribute conversions, compare cohorts, follow funnels and evaluate holdouts.                         |
 | [Imports](libraries/imports/README.md)                 | Map CSV columns, preview changes, resume a run, and reconcile every row.                              |
 | [Data Exports](libraries/data-exports/README.md)       | Export a snapshot to CSV in batches with checkpoints, cancellation, and expiry.                       |
 | [Bulk Operations](libraries/bulk-operations/README.md) | Apply an action to a reviewed selection and report the outcome for each record.                       |

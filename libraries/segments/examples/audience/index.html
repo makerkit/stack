@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Paper Studio · Weekly Dispatch</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <span class="mark" aria-hidden="true">P</span><strong>Paper Studio</strong
+        ><span class="slash">/</span><span>Weekly Dispatch</span>
+      </div>
+      <button id="reset">Reset demo</button>
+    </header>
+    <main>
+      <div class="title">
+        <div>
+          <p class="kicker">Issue 13 &nbsp;·&nbsp; 13 September 2026, UTC</p>
+          <h1>Reader activity</h1>
+        </div>
+        <span class="sandbox">Synthetic events · Local delivery</span>
+      </div>
+      <div class="grid">
+        <section class="history">
+          <div class="line">
+            <h2>Unique opens</h2>
+            <span>Issues 1–12</span>
+          </div>
+          <div id="bars"></div>
+          <div id="notes" class="muted"></div>
+        </section>
+        <section class="campaign">
+          <p class="kicker">Issue 13 &nbsp; / &nbsp; Engaged readers</p>
+          <h2 id="headline">Preparing the audience…</h2>
+          <p id="detail"></p>
+          <p id="sample" hidden></p>
+          <button class="primary" id="next" disabled>Review audience</button>
+        </section>
+      </div>
+      <div id="metrics"></div>
+      <div id="experiment" class="muted" hidden></div>
+      <div class="line filters">
+        <h2>Subscribers <small id="total"></small></h2>
+        <label
+          >Segment<select id="filter">
+            <option>All</option>
+            <option>Engaged</option>
+            <option>Regular</option>
+            <option>Win-back</option>
+          </select></label
+        >
+      </div>
+      <p class="muted">
+        Engaged readers opened at least 8 issues and clicked at least 2. Win-back readers opened
+        fewer than 3. Automated opens and clicks are filtered out.
+      </p>
+      <div role="status" id="message"></div>
+      <div class="table">
+        <div id="heading" class="row">
+          <span>Reader</span><span>Segment</span><span>Opens</span><span>Clicks</span
+          ><span>Variant</span><span>Activity</span><span>Consent</span>
+        </div>
+        <div id="rows"></div>
+      </div>
+      <p class="muted">
+        Record a synthetic open and click on an unread issue. New opt-outs stop pending sends. The
+        sender cannot recall accepted messages. Holdout readers receive no message.
+      </p>
+    </main>
+    <dialog id="confirm" aria-labelledby="prompt" aria-describedby="question">
+      <form method="dialog">
+        <h2 id="prompt"></h2>
+        <p id="question"></p>
+        <div class="actions">
+          <button value="cancel">Cancel</button
+          ><button class="primary" value="yes" id="yes">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

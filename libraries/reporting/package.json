@@ -38,13 +38,17 @@
     "test:unit": "vp test run --config ../../tools/vitest.source.ts --project unit",
     "test:unit:built": "vp test run --project unit",
     "api-report": "node ../../tools/standalone-api-report.mjs",
-    "typecheck": "tsc --noEmit --customConditions source"
+    "typecheck": "tsc --noEmit --customConditions source",
+    "test:postgres": "vp test run --project postgres"
   },
   "dependencies": {
     "@makerkit/stack-kit": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "catalog:"
+    "@electric-sql/pglite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "pg": "catalog:"
   },
   "engines": {
     "node": "^22.18.0 || ^24.11.0 || >=26"

@@ -1,6 +1,12 @@
 import { assertId, createErrorGuard, StackError, type ErrorGuard } from "@makerkit/stack-kit";
 
-export type CampaignsErrorCode = "INVALID_INPUT" | "AUDIENCE_TOO_LARGE" | "INCONSISTENT_TOTAL";
+export type CampaignsErrorCode =
+  | "INVALID_INPUT"
+  | "AUDIENCE_TOO_LARGE"
+  | "INCONSISTENT_TOTAL"
+  | "CONFLICT"
+  | "ELIGIBILITY_TIMEOUT"
+  | "TRANSACTION_REQUIRED";
 
 export class CampaignsError extends StackError<CampaignsErrorCode> {
   override readonly name = "CampaignsError";

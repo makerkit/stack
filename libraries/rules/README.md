@@ -22,6 +22,8 @@ pnpm install --frozen-lockfile
 pnpm exec vp run --filter '@makerkit/rules...' build
 node libraries/rules/examples/support.ts
 node libraries/rules/examples/expenses.ts
+pnpm exec vp run --filter '@makerkit/shared-inbox...' build
+node libraries/rules/examples/inbox.ts
 ```
 
 - [Support](examples/support.ts) pauses the product rule in a draft. The
@@ -102,7 +104,9 @@ reviewers.
 | `select`, `enum`, `status`, `user`, `relation` | String. Exact case-sensitive equality and membership. Supply `values` or `validateValue` for the allowed IDs.                                                                                        |
 | `number`, `currency`, `percentage`             | Decimal string, bigint or finite number within the safe integer bounds. Use decimal strings for exact fractions and large amounts. Comparisons preserve scale and `between` includes both endpoints. |
 | `boolean`                                      | Boolean. Use `true` or `false` with an empty values array.                                                                                                                                           |
-| Dates, tags, multiple selections and JSON      | Supply a custom compiler with an explicit operator list.                                                                                                                                             |
+| `date`, `dateTime`                             | A date label or ISO instant respectively, or a valid Date. Relative periods require a pinned `now`. Optional `zone` and `weekStart` follow Views.                                                    |
+| `tags`, `multi`                                | An array of up to 1,000 strings. Use `any`, `all` or `none`.                                                                                                                                         |
+| JSON                                           | Supply a custom compiler with an explicit operator list.                                                                                                                                             |
 
 Return `null` for a known missing value. It matches `isNull` and, where
 supported, `empty`. An empty string also matches `empty` on string fields.
@@ -172,3 +176,53 @@ Use `isRulesError(error, code)` to handle failures. `INVALID_INPUT` means a
 definition or binding was refused. `REVISION_MISMATCH` requires a fresh review.
 `EVALUATION_FAILED` means a reader or predicate failed. No failure selects the
 fallback. Rules stores no data and dispatches no actions.
+
+## Decision tables and simulations
+
+`compileDecisionTable(definition, options)` uses the same version-one rows and
+authorized catalog. Call `table.decide(record, expectedRevision)` or
+`table.batch(records, expectedRevision)` for up to 500 records. A computed
+field reader runs once per evaluated record, shared across conditions. Use a
+fresh record for each changed snapshot. Custom predicates remain independent.
+
+| Policy                                                          | Selection                                                           |
+| --------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `{ mode: "first" }`                                             | First matching row, the default                                     |
+| `{ mode: "all" }`                                               | All matching rows, with distinct ordered destinations in `outcomes` |
+| `{ mode: "priority", priorities: { urgent: 10, standard: 1 } }` | Highest matching priority                                           |
+| `{ mode: "score", weights: { urgent: 10, standard: 1 } }`       | Largest sum of matching weights per destination                     |
+
+Include every row ID exactly once in the priority or weight map. Use integers
+from −1,000,000 to 1,000,000. Earlier matches win ties. Fallback applies only
+when no row matches. `conflict` flags different matching destinations even
+when a policy resolves the choice. `matches` retains row IDs and destinations.
+
+Tables evaluate all enabled conditions by default, so a later failed reader
+refuses the whole record. The original `compileRules` also visits later rows
+and retains short-circuiting within each group. For first-match tables only,
+`evaluation: "fast"` may skip conditions and later rows after a winner.
+It returns `complete: false`. Never use it to establish absence of conflicts.
+Supply `explainFields` only for fields the reviewer can inspect. Condition
+explanations contain field and rule IDs, operator and match flag. They omit
+values and all fields by default. Keep the entire trace access-controlled.
+
+1. Pass an editor snapshot with `tenantId`, `policyId`, `baseRevision`,
+   fresh `revision`, `policy` and `definition` to `draftRules(input, catalog)`.
+   The result is detached and frozen. An initial policy has a null base.
+2. Run `simulateRules(samples, before, after)` with authorized historical
+   `{ id, record }` pairs and two `{ table, revision }` objects. It compares
+   ordered destinations and reports conflicts on that sample.
+3. Under a host policy lock, recheck permissions and call
+   `publishRules({tenantId, policyId, currentRevision, expectedSourceRevision, revision, draft}, catalog)`.
+   Load the draft and current revision independently of the review.
+   Persist the returned snapshot and move the publication pointer atomically.
+4. To restore a previous publication, use `rollbackRules` with `previous` and
+   `expectedRevision` in place of `draft`. Allocate a fresh ID every time.
+   Enforce revision uniqueness in your store and revalidate the current catalog.
+
+[Shared Inbox routing](examples/route-inbox.ts) demonstrates an application
+transaction that verifies the staff role, ticket and policy revisions, skill,
+eligibility and available capacity. The [fixture](examples/inbox.ts) uses
+Shared Inbox's in-memory PostgreSQL harness, with two tickets competing for
+one billing slot. Production hosts also release capacity on closure or transfer.
+Keep durable follow-up actions in Workflows.

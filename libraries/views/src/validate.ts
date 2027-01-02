@@ -50,7 +50,8 @@ function record(raw: unknown, keys: readonly string[]): asserts raw is Record<st
 }
 
 function text(raw: unknown, max = 512) {
-  if (typeof raw !== "string" || raw.length > max || raw.includes("\0")) invalid("value", "text");
+  if (typeof raw !== "string" || raw.length > max || !raw.isWellFormed() || raw.includes("\0"))
+    invalid("value", "text");
   return raw;
 }
 
@@ -83,7 +84,15 @@ function checkValue(raw: unknown, field: Field, op: string) {
     if (instants.some((item) => item === op)) {
       if (!validInstant(value)) invalid("value", "instant");
     } else if (op === "during") {
-      if (!periods.some((token) => token === value)) invalid("value", "period");
+      if (
+        !(
+          field.periods &&
+          Object.hasOwn(field.periods, value) &&
+          typeof field.periods[value] === "function"
+        ) &&
+        !periods.some((token) => token === value)
+      )
+        invalid("value", "period");
     } else if (!validDay(value)) invalid("value", "day");
   }
   if (field.validateValue && decode("value", () => field.validateValue!(value)) !== true)
@@ -148,6 +157,9 @@ export function validateGroup(raw: unknown, options: FilterOptions): Group {
   )
     invalid("limits", "range");
   let count = 0;
+  let budget = options.limits?.cost ?? 1_000_000;
+  if (!Number.isSafeInteger(budget) || budget < 0 || budget > 1_000_000)
+    invalid("limits", "budget");
   function visit(input: unknown, level: number): Group {
     if (level > depth) invalid("group", "depth");
     record(input, ["match", "rules"]);
@@ -165,7 +177,15 @@ export function validateGroup(raw: unknown, options: FilterOptions): Group {
         if (rule && typeof rule === "object" && Object.hasOwn(rule, "rules"))
           return visit(rule, level + 1);
         if (++count > max) invalid("group", "limit");
-        return condition(rule, options);
+        const parsed = condition(rule, options);
+        const op = parsed.operator;
+        const weight =
+          op === "containsText"
+            ? 10
+            : 1 + Number(["contains", "notContains", "endsWith"].includes(op)) * 4;
+        budget -= weight + Math.max(0, parsed.values.length - 1);
+        if (budget < 0) invalid("group", "budget");
+        return parsed;
       }),
     };
   }
@@ -195,7 +215,16 @@ export function validateQuery(raw: unknown, options: QueryOptions): Query {
     seen.add(id);
     return { id, desc: item.desc };
   });
-  return { version: 1, search, scope, sort, where: validateGroup(raw.where, options) };
+  const budget = options.limits?.cost ?? 1_000_000;
+  if (!Number.isSafeInteger(budget) || budget < 0 || budget > 1_000_000)
+    invalid("limits", "budget");
+  const remaining = budget - sort.length - (search.trim() ? 5 : 0) - (scope ? 1 : 0);
+  if (remaining < 0) invalid("query", "budget");
+  const where = validateGroup(raw.where, {
+    fields: options.fields,
+    limits: { ...options.limits, cost: remaining },
+  });
+  return { version: 1, search, scope, sort, where };
 }
 
 /** Supply a synchronous decoder that returns the layout or throws on invalid input. */
