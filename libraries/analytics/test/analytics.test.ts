@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { beforeAll, describe, expect, test } from "vite-plus/test";
 import { createTestEvents } from "@makerkit/events/testing";
 import type { BusinessEvent } from "@makerkit/events";
 import type { JsonObject } from "@makerkit/stack-kit";
@@ -104,11 +104,20 @@ test("custom channel selectors and machine predicates cannot multiply credit", (
   ).toBe("web");
 });
 
-test("real Events replay reproduces a prior cutoff and late correction removes a conversion from its original period", async () => {
-  const db = await createTestEvents({
-    definitions: { converted: { 1: (value: JsonObject) => value } },
+describe("real Events replay", () => {
+  const open = () =>
+    createTestEvents({
+      definitions: { converted: { 1: (value: JsonObject) => value } },
+    });
+  let db: Awaited<ReturnType<typeof open>>;
+
+  // WASM startup and schema migration belong to the database setup budget.
+  beforeAll(async () => {
+    db = await open();
+    return () => db.close();
   });
-  try {
+
+  test("reproduces a prior cutoff and late correction removes a conversion from its original period", async () => {
     const client = db.events.forTenant("workspace");
     db.clock.set(at(0));
     const conversion = {
@@ -127,9 +136,7 @@ test("real Events replay reproduces a prior cutoff and late correction removes a
       { source: "app", eventId: "payment", revision: 1 },
     ]);
     expect(later.attribute(policy).conversions).toBe(0);
-  } finally {
-    await db.close();
-  }
+  });
 });
 
 test("tenant mismatches, conflicting source rows and reassigning a purchase across people are refused", () => {
