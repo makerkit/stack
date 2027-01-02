@@ -204,8 +204,10 @@ async function update(action, subjectId) {
   };
   if (questions[action] && !(await approve(...questions[action]))) return;
   busy = true;
+  const reset = el("reset");
+  reset.disabled = true;
   const message = el("message");
-  message.textContent = "Updating…";
+  if (action) message.textContent = "Updating…";
   try {
     const response = await fetch(
       "/api",
@@ -244,6 +246,7 @@ async function update(action, subjectId) {
     message.textContent = "Could not complete that action. Refresh to load the latest audience.";
   } finally {
     busy = false;
+    reset.disabled = false;
   }
 }
 el("filter").addEventListener("change", () => {
