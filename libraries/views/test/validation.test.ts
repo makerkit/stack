@@ -169,3 +169,61 @@ test("unmapped names, missing order and invalid clocks refuse a selection", () =
     );
   }
 });
+
+test("a malformed field catalog cannot authorize substring matches or bypass a decoder", () => {
+  const where = all(condition("tier", "eq", "rem"));
+  for (const override of [
+    { values: "premium" },
+    { operators: "neq" },
+    { values: false },
+    { disabled: 0 },
+    { validateValue: false },
+    { type: ["status"] },
+  ]) {
+    const tier = { type: "status", ...override };
+    // @ts-expect-error JavaScript callers can construct malformed field catalogs.
+    expect(() => validateGroup(where, { fields: { tier } })).toThrow(ViewsError);
+  }
+});
+
+test("scope and sort permissions require exact array membership and search requires true", () => {
+  // @ts-expect-error A string is not a scope allowlist.
+  expect(() => validateQuery({ ...query, scope: "team" }, { fields, scopes: "my-team" })).toThrow(
+    ViewsError,
+  );
+  const sort = [{ id: "id", desc: true }];
+  // @ts-expect-error A string is not a sort allowlist.
+  expect(() => validateQuery({ ...query, sort }, { fields, sortKeys: "team_id" })).toThrow(
+    ViewsError,
+  );
+  // @ts-expect-error A truthy string cannot enable search.
+  expect(() => validateQuery({ ...query, search: "a" }, { fields, allowSearch: "false" })).toThrow(
+    ViewsError,
+  );
+});
+
+test("a rejected value decoder refuses the condition without passing through its error", () => {
+  const where = all(condition("tier", "eq", "paid"));
+  for (const validateValue of [
+    () => {
+      throw new Error("private");
+    },
+    () => Promise.reject(new Error("private")),
+  ]) {
+    const tier = { type: "status", validateValue } as const;
+    // @ts-expect-error A decoder must be synchronous even in a JavaScript host.
+    expect(() => validateGroup(where, { fields: { tier } })).toThrow(ViewsError);
+  }
+});
+
+test("saved layouts must be decoded synchronously before a definition can be used", () => {
+  const input = { ...definition, presentation: "board" };
+  for (const parsePresentation of [
+    async () => "board",
+    async () => {
+      throw new Error("private");
+    },
+  ]) {
+    expect(() => validateDefinition(input, { fields, parsePresentation })).toThrow(ViewsError);
+  }
+});

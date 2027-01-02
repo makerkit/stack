@@ -58,6 +58,21 @@ export function isNumeric(type: FieldType) {
   return type === "number" || type === "currency" || type === "percentage";
 }
 
+/** A saved definition cannot carry deferred validation or a pending layout. */
+function decode<T>(path: string, read: () => T): T {
+  try {
+    const value = read();
+    if (value && typeof value === "object" && "then" in value && typeof value.then === "function") {
+      void Promise.resolve(value).catch(() => undefined);
+    } else {
+      return value;
+    }
+  } catch {
+    // Host errors can contain the raw value. Return only a stable refusal.
+  }
+  invalid(path, "invalid");
+}
+
 function checkValue(raw: unknown, field: Field, op: string) {
   const value = text(raw);
   if (!value || (field.values && !field.values.includes(value))) invalid("value", "unavailable");
@@ -71,7 +86,8 @@ function checkValue(raw: unknown, field: Field, op: string) {
       if (!periods.some((token) => token === value)) invalid("value", "period");
     } else if (!validDay(value)) invalid("value", "day");
   }
-  if (field.validateValue && field.validateValue(value) !== true) invalid("value", "unavailable");
+  if (field.validateValue && decode("value", () => field.validateValue!(value)) !== true)
+    invalid("value", "unavailable");
   return value;
 }
 
@@ -95,7 +111,15 @@ function condition(raw: unknown, { fields }: FilterOptions): Condition {
   record(raw, ["field", "operator", "values"]);
   const id = text(raw.field);
   const field = Object.hasOwn(fields, id) ? fields[id] : undefined;
-  if (!field || field.disabled || !Object.hasOwn(operators, field.type))
+  if (
+    !field ||
+    typeof field.type !== "string" ||
+    !Object.hasOwn(operators, field.type) ||
+    (field.disabled !== undefined && field.disabled !== false) ||
+    (field.operators !== undefined && !Array.isArray(field.operators)) ||
+    (field.values !== undefined && !Array.isArray(field.values)) ||
+    (field.validateValue !== undefined && typeof field.validateValue !== "function")
+  )
     invalid("field", "unavailable");
   const name = text(raw.operator);
   const op = operators[field.type].find((item) => item === name);
@@ -153,14 +177,20 @@ export function validateQuery(raw: unknown, options: QueryOptions): Query {
   if (raw.version !== 1) invalid("version", "unsupported");
   const search = text(raw.search);
   const scope = text(raw.scope, 128);
-  if (search.trim() && !options.allowSearch) invalid("search", "unavailable");
-  if (scope && !options.scopes?.includes(scope)) invalid("scope", "unavailable");
+  if (search.trim() && options.allowSearch !== true) invalid("search", "unavailable");
+  if (scope && (!Array.isArray(options.scopes) || !options.scopes.includes(scope)))
+    invalid("scope", "unavailable");
   if (!Array.isArray(raw.sort) || raw.sort.length > 10) invalid("sort", "invalid");
   const seen = new Set<string>();
   const sort = Array.from(raw.sort, (item: unknown) => {
     record(item, ["id", "desc"]);
     const id = text(item.id);
-    if (!options.sortKeys?.includes(id) || typeof item.desc !== "boolean" || seen.has(id))
+    if (
+      !Array.isArray(options.sortKeys) ||
+      !options.sortKeys.includes(id) ||
+      typeof item.desc !== "boolean" ||
+      seen.has(id)
+    )
       invalid("sort", "unavailable");
     seen.add(id);
     return { id, desc: item.desc };
@@ -183,12 +213,9 @@ export function validateDefinition<P = never>(
   const result: Definition<P> = { version: 1, includeSearch: raw.includeSearch, query };
   if (hasPresentation) {
     if (!options.parsePresentation) invalid("presentation", "unavailable");
-    try {
-      result.presentation = options.parsePresentation(raw.presentation);
-    } catch {
-      // Decoders may include the raw layout in their own validation errors.
-      invalid("presentation", "invalid");
-    }
+    result.presentation = decode("presentation", () =>
+      options.parsePresentation!(raw.presentation),
+    );
   }
   return result;
 }

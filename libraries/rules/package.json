@@ -1,0 +1,53 @@
+{
+  "name": "@makerkit/rules",
+  "version": "0.0.0",
+  "description": "Evaluate ordered decisions with a pinned revision, a fallback and a match trace",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/rules#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/rules"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./package.json": "./package.json"
+    },
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run --config ../../tools/vitest.source.ts --project unit",
+    "test:unit:built": "vp test run --project unit",
+    "api-report": "node ../../tools/standalone-api-report.mjs",
+    "typecheck": "tsc --noEmit --customConditions source"
+  },
+  "dependencies": {
+    "@makerkit/stack-kit": "workspace:^",
+    "@makerkit/views": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

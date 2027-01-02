@@ -56,6 +56,22 @@ To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/
 For an example that starts with existing records, run the [Views pipeline](libraries/views/README.md#run-the-example).
 Change the minimum deal value and compare one page of results with totals for the whole team.
 
+### Source previews
+
+Try the following examples locally. They use synthetic data and require no credentials.
+After the frozen install above, build each package with its dependencies.
+
+```sh
+pnpm exec vp run --filter '@makerkit/rules...' --filter '@makerkit/reporting...' --filter '@makerkit/campaigns...' build
+node libraries/rules/examples/support.ts
+node libraries/reporting/examples/pipeline.ts
+node libraries/campaigns/examples/broadcast.ts
+```
+
+- **Support.** Compare two routing revisions before confirming an assignment. Use the same [Rules](libraries/rules/README.md) API to [review expenses](libraries/rules/examples/expenses.ts).
+- **Sales.** Compare a month with no sales against months with different deal counts. [Reporting](libraries/reporting/README.md) keeps the missing month on the chart and weights the average by deals closed.
+- **Invitations.** Run a [Campaigns](libraries/campaigns/README.md) batch against a simulated provider. See which refusal allows a retry and which submission needs manual reconciliation.
+
 ## Choose a library
 
 | Library                                                | Use it to                                                                                             |
@@ -63,6 +79,9 @@ Change the minimum deal value and compare one page of results with totals for th
 | [Booking](libraries/booking/README.md)                 | Check host calendars, show open seats, reserve appointments and block time off.                       |
 | [Forms](libraries/forms/README.md)                     | Publish form revisions, save drafts, and collect submissions with conditional steps.                  |
 | [Views](libraries/views/README.md)                     | Apply one saved filter to a table, board and totals. Available as a source preview.                   |
+| [Rules](libraries/rules/README.md)                     | Preview the first matching rule, explain overlaps and confirm the reviewed revision.                  |
+| [Campaigns](libraries/campaigns/README.md)             | Process a fixed audience in batches and reconcile uncertain deliveries against reserved units.        |
+| [Reporting](libraries/reporting/README.md)             | Fill missing periods and combine grouped values into counts, sums and weighted averages.              |
 | [Files](libraries/files/README.md)                     | Resume private uploads to R2 or S3-compatible storage, verify the bytes, and attach files to records. |
 | [Imports](libraries/imports/README.md)                 | Map CSV columns, preview changes, resume a run, and reconcile every row.                              |
 | [Data Exports](libraries/data-exports/README.md)       | Export a snapshot to CSV in batches with checkpoints, cancellation, and expiry.                       |

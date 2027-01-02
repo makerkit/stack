@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **[Rules](libraries/rules/README.md)** evaluates an ordered definition against a pinned revision. Preview support assignments and expense routing with matching, overlapping and disabled rules.
+- **[Campaigns](libraries/campaigns/README.md)** processes a fixed audience with a host-provided claim, sender and receipt store. Reconcile pending attempts and uncertain submissions before releasing reserved capacity.
+- **[Reporting](libraries/reporting/README.md)** builds bounded calendar periods, aligns grouped values and weights averages by sample count. Keep exact decimal strings or integer cents when aligning chart data.
+- All three are source previews. [Run the examples](README.md#source-previews) with local data and no provider credentials.
+- **Views validation** rejects malformed field catalogs, partial matches against string allowlists and asynchronous value validators.
+
 - **[Views](libraries/views/README.md)** is available as a source preview. Validate filter groups and saved queries without a database, or use `@makerkit/views/drizzle` to select the same records for a table, board and totals. Map your own fields, allowed operators, sort keys and time zones. Keep your existing URLs and storage with `compileWhere`.
 - **[Pipeline example](libraries/views/examples/pipeline.ts)** shows how to filter exact amounts in cents, scope reads to one team and count every match while displaying a single page. Views requires no schema changes.
 

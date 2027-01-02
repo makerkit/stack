@@ -18,6 +18,9 @@ packages:
   - libraries/notifications
   - libraries/messaging
   - libraries/views
+  - libraries/rules
+  - libraries/reporting
+  - libraries/campaigns
   - libraries/entitlements
   - libraries/public-intake
   - libraries/integrations
