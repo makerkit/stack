@@ -1,0 +1,56 @@
+{
+  "name": "@makerkit/analytics",
+  "version": "0.0.0",
+  "description": "Measure conversions, cohorts, attribution and controlled experiments",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/analytics#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/analytics"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "examples"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./package.json": "./package.json"
+    },
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run --config ../../tools/vitest.source.ts --project unit",
+    "test:unit:built": "vp test run --project unit",
+    "api-report": "node ../../tools/standalone-api-report.mjs",
+    "typecheck": "tsc --noEmit --customConditions source"
+  },
+  "dependencies": {
+    "@makerkit/events": "workspace:^",
+    "@makerkit/reporting": "workspace:^",
+    "@makerkit/stack-kit": "workspace:^"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@types/node": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

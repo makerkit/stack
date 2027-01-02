@@ -1,0 +1,75 @@
+{
+  "name": "@makerkit/campaigns",
+  "version": "0.0.0",
+  "description": "Run bounded campaign batches with host-owned claims and delivery accounting",
+  "homepage": "https://github.com/makerkit/stack/tree/main/libraries/campaigns#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makerkit/stack.git",
+    "directory": "libraries/campaigns"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./postgres": {
+      "source": "./src/postgres.ts",
+      "types": "./dist/postgres.d.mts",
+      "default": "./dist/postgres.mjs"
+    },
+    "./messaging": {
+      "source": "./src/messaging.ts",
+      "types": "./dist/messaging.d.mts",
+      "default": "./dist/messaging.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "./postgres": {
+        "types": "./dist/postgres.d.mts",
+        "default": "./dist/postgres.mjs"
+      },
+      "./messaging": {
+        "types": "./dist/messaging.d.mts",
+        "default": "./dist/messaging.mjs"
+      },
+      "./package.json": "./package.json"
+    },
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test:unit": "vp test run --config ../../tools/vitest.source.ts --project unit",
+    "test:unit:built": "vp test run --project unit",
+    "api-report": "node ../../tools/standalone-api-report.mjs",
+    "typecheck": "tsc --noEmit --customConditions source",
+    "test:postgres": "vp test run --project postgres"
+  },
+  "dependencies": {
+    "@makerkit/messaging": "workspace:^",
+    "@makerkit/stack-kit": "workspace:^"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "pg": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26"
+  }
+}

@@ -213,6 +213,21 @@ jobs:
       - run: pnpm --filter @makerkit/messaging run test:postgres
         env:
           STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/segments run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/reporting run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/consent run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/campaigns run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
+      - run: pnpm --filter @makerkit/events run test:postgres
+        env:
+          STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack
       - run: pnpm --filter @makerkit/usage-metering run test:postgres
         env:
           STACK_TEST_DATABASE_URL: postgres://stack:stack@localhost:5432/stack

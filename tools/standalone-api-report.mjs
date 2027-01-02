@@ -1,8 +1,25 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const check = process.argv.includes("--check");
+
+// tsgo may split public declarations shared by two entry points into
+// hashed siblings. Include their contents so review covers the actual types.
+function declarationsFor(entry) {
+  const files = new Set([resolve(entry)]);
+  const sections = [];
+  for (const file of files) {
+    const text = readFileSync(file, "utf8").trimEnd();
+    for (const [, name] of text.matchAll(
+      /(?:from |import\()["']\.\/([\w.-]+-[0-9a-f]{8})\.mjs["']/g,
+    )) {
+      files.add(join(dirname(file), name + ".d.mts"));
+    }
+    sections.push(text.replace(/-[0-9a-f]{8}\.mjs/g, "-[hash].mjs"));
+  }
+  return sections.join("\n\n// Shared declarations\n");
+}
 
 for (const [entry, conditions] of Object.entries(manifest.exports)) {
   if (typeof conditions.types !== "string") continue;
@@ -10,7 +27,7 @@ for (const [entry, conditions] of Object.entries(manifest.exports)) {
   const suffix = entry === "." ? "" : entry.slice(1);
   const filename = entry === "." ? "index" : entry.slice(2).replaceAll("/", "-");
   const path = join("api", `${filename}.api.md`);
-  const declarations = readFileSync(conditions.types, "utf8").trimEnd();
+  const declarations = declarationsFor(conditions.types);
   const report = [
     `# API report: ${manifest.name}${suffix}`,
     "",

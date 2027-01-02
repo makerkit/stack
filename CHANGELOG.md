@@ -1,5 +1,23 @@
 # MakerKit Stack changelog
 
+## Unreleased
+
+[Try eight source previews](README.md#source-previews) with local data and a simulated provider. The [newsletter app](libraries/segments/README.md#run-the-newsletter-example) combines all eight from event ingestion to trial conversion.
+
+- [Events](libraries/events/README.md) · Record versioned business activity with bounded ingestion, corrections, replay, erasure and optional profile resolution.
+- [Consent](libraries/consent/README.md) · Record scoped preferences and suppression evidence and recheck permission before sending.
+- [Segments](libraries/segments/README.md) · Evaluate static and dynamic audiences from Views and Events, persist transitions and freeze reviewed recipients.
+- [Analytics](libraries/analytics/README.md) · Measure attribution, funnels, cohorts and experiments with reproducible event revisions and holdouts.
+- [Campaigns](libraries/campaigns/README.md) · Add optional PostgreSQL reviews and a Messaging adapter for durable dispatch, recovery, capacity and receipts.
+- [Rules](libraries/rules/README.md) · Add typed decision tables, priority and scoring, versioned publication and historical simulation.
+- [Reporting](libraries/reporting/README.md) · Query scoped metrics, precise comparisons, calendars, drill-downs and checkpointed rollups.
+- [Views](libraries/views/README.md) · Add in-memory and relationship predicates, calendar periods, query budgets, cursor pagination and shared saved views.
+
+- **Views validation** rejects malformed field catalogs, partial matches against string allowlists and asynchronous value validators.
+
+- **[Views](libraries/views/README.md)** is available as a source preview. Validate filter groups and saved queries without a database, or use `@makerkit/views/drizzle` to select the same records for a table, board and totals. Map your own fields, allowed operators, sort keys and time zones. Keep your existing URLs and storage with `compileWhere`.
+- **[Pipeline example](libraries/views/examples/pipeline.ts)** shows how to filter exact amounts in cents, scope reads to one team and count every match while displaying a single page. Views requires no schema changes.
+
 ## 2026-12-28
 
 - **[TypeScript workspaces](README.md#using-typescript-source-in-a-workspace)** can import Stack libraries and their public subpaths without a build. Enable `source` in TypeScript and your bundler. Each library exposes `typecheck` and `test:unit` for the host runner. The Booking Postgres adapter now handles pagination without Node’s `Buffer` and accepts existing cursors. npm installs keep the compiled JavaScript, declarations and Booking CLI.

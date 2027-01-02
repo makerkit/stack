@@ -17,6 +17,14 @@ packages:
   - libraries/limits
   - libraries/notifications
   - libraries/messaging
+  - libraries/views
+  - libraries/rules
+  - libraries/reporting
+  - libraries/campaigns
+  - libraries/events
+  - libraries/consent
+  - libraries/segments
+  - libraries/analytics
   - libraries/entitlements
   - libraries/public-intake
   - libraries/integrations

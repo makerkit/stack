@@ -53,13 +53,45 @@ Look for `pending → confirmed` and the appointment time. Try `class` or `studi
 in place of `clinic` to explore [shared seats and recurring bookings](libraries/booking/examples/README.md).
 To persist bookings, follow the [PostgreSQL or Drizzle setup](libraries/booking/README.md#production-setup).
 
+For an example that starts with existing records, run the [Views pipeline](libraries/views/README.md#run-the-example).
+Change the minimum deal value and compare one page of results with totals for the whole team.
+
+### Source previews
+
+[Run the newsletter app](libraries/segments/README.md#run-the-newsletter-example)
+to follow a reader from an interaction to an approved send, delivery receipt
+and trial conversion. The example uses an in-memory database and a simulated
+provider. All eight previews work from source without a registry release.
+
+Try the following examples locally. They use synthetic data and require no credentials.
+After the frozen install above, build each package with its dependencies.
+
+```sh
+pnpm exec vp run --filter '@makerkit/rules...' --filter '@makerkit/reporting...' --filter '@makerkit/campaigns...' build
+node libraries/rules/examples/support.ts
+node libraries/reporting/examples/pipeline.ts
+node libraries/campaigns/examples/broadcast.ts
+```
+
+- **Support.** Compare two routing revisions before confirming an assignment. Use the same [Rules](libraries/rules/README.md) API to [review expenses](libraries/rules/examples/expenses.ts).
+- **Sales.** Compare a month with no sales against months with different deal counts. [Reporting](libraries/reporting/README.md) keeps the missing month on the chart and weights the average by deals closed.
+- **Invitations.** Run a [Campaigns](libraries/campaigns/README.md) batch against a simulated provider. See which refusal allows a retry and which submission needs manual reconciliation.
+
 ## Choose a library
 
 | Library                                                | Use it to                                                                                             |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | [Booking](libraries/booking/README.md)                 | Check host calendars, show open seats, reserve appointments and block time off.                       |
 | [Forms](libraries/forms/README.md)                     | Publish form revisions, save drafts, and collect submissions with conditional steps.                  |
+| [Views](libraries/views/README.md)                     | Apply one saved filter to a table, board and totals. Available as a source preview.                   |
+| [Rules](libraries/rules/README.md)                     | Preview the first matching rule, explain overlaps and confirm the reviewed revision.                  |
+| [Campaigns](libraries/campaigns/README.md)             | Process a fixed audience in batches and reconcile uncertain deliveries against reserved units.        |
+| [Reporting](libraries/reporting/README.md)             | Fill missing periods and combine grouped values into counts, sums and weighted averages.              |
 | [Files](libraries/files/README.md)                     | Resume private uploads to R2 or S3-compatible storage, verify the bytes, and attach files to records. |
+| [Events](libraries/events/README.md)                   | Record business activity, replay history and connect optional profile identities.                     |
+| [Consent](libraries/consent/README.md)                 | Apply preferences and suppressions across brands, purposes, lists and channels.                       |
+| [Segments](libraries/segments/README.md)               | Keep membership current as records change or events age out, then freeze an audience.                 |
+| [Analytics](libraries/analytics/README.md)             | Attribute conversions, compare cohorts, follow funnels and evaluate holdouts.                         |
 | [Imports](libraries/imports/README.md)                 | Map CSV columns, preview changes, resume a run, and reconcile every row.                              |
 | [Data Exports](libraries/data-exports/README.md)       | Export a snapshot to CSV in batches with checkpoints, cancellation, and expiry.                       |
 | [Bulk Operations](libraries/bulk-operations/README.md) | Apply an action to a reviewed selection and report the outcome for each record.                       |
@@ -90,12 +122,14 @@ The [Workflows quickstart](libraries/workflows/README.md#route-your-first-lead) 
 | [Meter AI credits](libraries/usage-metering/examples/README.md)         | Read the plan allowance with [Entitlements](libraries/entitlements/README.md#enforcing-a-usage-allowance). Reserve the maximum cost with Limits. Then settle the reservation and record the actual usage with Usage Metering in one transaction. |
 | [Review a customer reply](libraries/shared-inbox/README.md)             | Shared Inbox uses Conversations for message history. Add `bindReplyApprovals` to send a specific draft through an Approvals workflow.                                                                                                            |
 | [Import an uploaded CSV](libraries/files/demos/README.md)               | Verify the upload with Files, then stream it into an Imports run and keep the receipt for each row.                                                                                                                                              |
+| [Review matching records](libraries/views/README.md#saved-filters)      | Use Views to find the records the caller can see. Freeze their IDs and versions for [Bulk Operations](libraries/bulk-operations/README.md) before a reviewer approves a change.                                                                  |
 | [Deliver booking events](libraries/booking/packages/webhooks/README.md) | Booking writes events to its outbox. Booking Webhooks delivers them with signatures and retries.                                                                                                                                                 |
 
 ## Conventions
 
 - **Tenant scope.** Derive the tenant ID from authenticated server context.
-  Use `forTenant(tenantId)` to scope service calls. Your app decides which
+  Use `forTenant(tenantId)` on services that expose it. With Views, add the
+  mandatory tenant condition to every query. Your app decides which
   actions the caller may perform.
 - **Storage.** Choose a [SQL adapter](libraries/stack-kit/README.md#executors) for
   node-postgres, postgres.js, or PGlite. To commit a library write with your
